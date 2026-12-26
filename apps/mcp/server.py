@@ -49,6 +49,13 @@ from ecb.domain.models import (
 from ecb.logging import log_event
 from ecb.security.context import CallerContext
 from ecb.services.container import ServiceContainer
+from ecb.tunnel.models import (
+    AcknowledgeInput,
+    CreateSessionInput,
+    MessageType,
+    SendMessageInput,
+    SessionStatus,
+)
 
 _CIRCUIT_ICON_URL = (
     "https://raw.githubusercontent.com/callmetechnophile/circuit/main/plugin/assets/circuit-logo.png"
@@ -982,6 +989,214 @@ def create_mcp_server(
             "architecture_review",
             _resolve_caller,
             lambda c: container.coordination.architecture_review(c, project_id),
+            project_id=project_id,
+        )
+
+    # ------------------------------------------------------------------
+    # Continuous Bidirectional Tunnel V0.1 tools (12 new tools -> 49 total)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def create_session(
+        project_id: str,
+        client_type: str = "agent",
+        transport: str = "stdio",
+        ttl_seconds: int | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Create a persistent project-scoped tunnel session for the authenticated client."""
+        payload = CreateSessionInput(
+            project_id=project_id,
+            client_type=client_type,
+            transport=transport,
+            ttl_seconds=ttl_seconds,
+            metadata=metadata or {},
+        )
+        return _execute_tool(
+            "create_session",
+            _resolve_caller,
+            lambda c: _dump(container.tunnel.create_session(c, payload)),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def get_session(session_id: str) -> dict[str, Any]:
+        """Retrieve a persistent tunnel session and refresh its liveness status."""
+        return _execute_tool(
+            "get_session",
+            _resolve_caller,
+            lambda c: _dump(container.tunnel.get_session(c, session_id)),
+        )
+
+    @mcp.tool()
+    def heartbeat(session_id: str, extend_ttl_seconds: int | None = None) -> dict[str, Any]:
+        """Record a client liveness heartbeat and extend session TTL."""
+        return _execute_tool(
+            "heartbeat",
+            _resolve_caller,
+            lambda c: _dump(
+                container.tunnel.heartbeat(c, session_id, extend_ttl_seconds=extend_ttl_seconds)
+            ),
+        )
+
+    @mcp.tool()
+    def resume_session(session_id: str) -> dict[str, Any]:
+        """Reconnect an active or disconnected session and recover pending ordered messages."""
+        return _execute_tool(
+            "resume_session",
+            _resolve_caller,
+            lambda c: container.tunnel.resume_session(c, session_id),
+        )
+
+    @mcp.tool()
+    def close_session(session_id: str, reason: str = "closed_by_client") -> dict[str, Any]:
+        """Explicitly close and terminate a persistent tunnel session."""
+        return _execute_tool(
+            "close_session",
+            _resolve_caller,
+            lambda c: _dump(container.tunnel.close_session(c, session_id, reason=reason)),
+        )
+
+    @mcp.tool()
+    def list_sessions(
+        project_id: str,
+        status: str | None = None,
+        client_id: str | None = None,
+    ) -> dict[str, Any]:
+        """List persistent tunnel sessions in a project with optional status/client filter."""
+        st = SessionStatus(status) if status else None
+        return _execute_tool(
+            "list_sessions",
+            _resolve_caller,
+            lambda c: {
+                "sessions": [
+                    _dump(s)
+                    for s in container.tunnel.list_sessions(
+                        c, project_id, status=st, client_id=client_id
+                    )
+                ]
+            },
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def message_send(
+        project_id: str,
+        session_id: str,
+        recipient_id: str,
+        payload: dict[str, Any],
+        message_type: str = "message",
+        idempotency_key: str | None = None,
+        correlation_id: str | None = None,
+        ttl_seconds: int | None = None,
+    ) -> dict[str, Any]:
+        """Persist and enqueue an ordered message with at-least-once delivery semantics."""
+        inp = SendMessageInput(
+            project_id=project_id,
+            session_id=session_id,
+            recipient_id=recipient_id,
+            message_type=MessageType(message_type),
+            payload=payload,
+            idempotency_key=idempotency_key,
+            correlation_id=correlation_id,
+            ttl_seconds=ttl_seconds,
+        )
+        return _execute_tool(
+            "message_send",
+            _resolve_caller,
+            lambda c: container.tunnel.message_send(c, inp),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def message_receive(
+        project_id: str,
+        recipient_id: str | None = None,
+        after_sequence: int = 0,
+        limit: int = 50,
+        include_delivered: bool = False,
+        seen_message_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Receive pending queued messages addressed to the authenticated client."""
+        return _execute_tool(
+            "message_receive",
+            _resolve_caller,
+            lambda c: container.tunnel.message_receive(
+                c,
+                project_id=project_id,
+                recipient_id=recipient_id,
+                after_sequence=after_sequence,
+                limit=limit,
+                include_delivered=include_delivered,
+                seen_message_ids=seen_message_ids,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def message_wait(
+        project_id: str,
+        recipient_id: str | None = None,
+        after_sequence: int = 0,
+        timeout_seconds: float = 15.0,
+        limit: int = 20,
+        seen_message_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Bounded long-poll waiting for queued messages (universal MCP fallback)."""
+        return _execute_tool(
+            "message_wait",
+            _resolve_caller,
+            lambda c: container.tunnel.message_wait(
+                c,
+                project_id=project_id,
+                recipient_id=recipient_id,
+                after_sequence=after_sequence,
+                timeout_seconds=timeout_seconds,
+                limit=limit,
+                seen_message_ids=seen_message_ids,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def message_acknowledge(message_id: str, session_id: str | None = None) -> dict[str, Any]:
+        """Idempotently acknowledge receipt of a delivered tunnel message."""
+        inp = AcknowledgeInput(message_id=message_id, session_id=session_id)
+        return _execute_tool(
+            "message_acknowledge",
+            _resolve_caller,
+            lambda c: container.tunnel.message_acknowledge(c, inp),
+        )
+
+    @mcp.tool()
+    def message_status(message_id: str) -> dict[str, Any]:
+        """Inspect delivery status, retry count, attempts, and acknowledgements of a message."""
+        return _execute_tool(
+            "message_status",
+            _resolve_caller,
+            lambda c: container.tunnel.message_status(c, message_id),
+        )
+
+    @mcp.tool()
+    def message_resume(
+        project_id: str,
+        session_id: str | None = None,
+        after_sequence: int | None = None,
+        limit: int = 100,
+        seen_message_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Recover unacknowledged ordered messages after a disconnect or restart."""
+        return _execute_tool(
+            "message_resume",
+            _resolve_caller,
+            lambda c: container.tunnel.message_resume(
+                c,
+                project_id=project_id,
+                session_id=session_id,
+                after_sequence=after_sequence,
+                limit=limit,
+                seen_message_ids=seen_message_ids,
+            ),
             project_id=project_id,
         )
 

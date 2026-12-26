@@ -18,6 +18,7 @@ from apps.api.connections_ui import (
     build_local_approve_router,
     render_connections_ui,
 )
+from apps.api.tunnel_routes import build_tunnel_router
 from apps.mcp.server import create_mcp_server, current_caller_var
 from ecb.config import Settings
 from ecb.domain.enums import ConflictStatus, EntityType, OperationType, RecordState
@@ -719,6 +720,7 @@ def create_app(
 
     app.include_router(router)
     app.include_router(build_connections_router(_get_caller))
+    app.include_router(build_tunnel_router(_get_caller))
     app.include_router(
         build_local_approve_router(
             gateway_local_url=oauth_gateway_local_url or "http://127.0.0.1:8050",

@@ -72,6 +72,15 @@ class Settings(BaseSettings):
     # Leave blank until actually provisioned; M8 never fabricates placeholder domains.
     public_mcp_base_url: str = ""
 
+    # Continuous Bidirectional Tunnel V0.1 limits & retention
+    tunnel_session_ttl_seconds: int = Field(default=3600, ge=30)
+    tunnel_heartbeat_timeout_seconds: int = Field(default=120, ge=5)
+    tunnel_message_ttl_seconds: int = Field(default=86400, ge=10)
+    tunnel_max_payload_bytes: int = Field(default=65536, ge=256)
+    tunnel_max_retries: int = Field(default=5, ge=1)
+    tunnel_max_wait_seconds: int = Field(default=30, ge=1, le=120)
+    tunnel_max_queue_depth: int = Field(default=1000, ge=1)
+
     @property
     def allowed_hosts_list(self) -> list[str]:
         return [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]

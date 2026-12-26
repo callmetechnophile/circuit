@@ -6,7 +6,13 @@
 - `GET /ready` — `{"status": "ready", "database": "ok", "backend": "surrealdb"}` (`503` when SurrealDB is unreachable).
 - `GET /api/v1/sync/status` — historical provenance counts with `"mode": "local-only", "cloud_sync_retired": true`.
 - `GET /api/v1/backups`, `POST /api/v1/backups`, `POST /api/v1/backups/{id}/verify-restore` — admin-only encrypted backup and isolated restore endpoints.
+- `GET /api/v1/projects/{id}/tunnel/metrics` — queue depth, session counts by status, and active limits.
+- `POST /api/v1/projects/{id}/tunnel/cleanup` — admin/maintainer purge of expired tunnel messages and sessions.
 - **Retired endpoints:** `POST /api/v1/sync/ingest` and `POST /api/v1/sync/trigger` are removed.
+
+## Continuous Tunnel V0.1 Configuration
+
+Key environment variables (all optional defaults): `ECB_TUNNEL_SESSION_TTL_SECONDS` (`3600`), `ECB_TUNNEL_HEARTBEAT_TIMEOUT_SECONDS` (`120`), `ECB_TUNNEL_MESSAGE_TTL_SECONDS` (`86400`), `ECB_TUNNEL_MAX_PAYLOAD_BYTES` (`65536`), `ECB_TUNNEL_MAX_RETRIES` (`5`), `ECB_TUNNEL_MAX_WAIT_SECONDS` (`30`), `ECB_TUNNEL_MAX_QUEUE_DEPTH` (`1000`). Keep `ECB_MCP_STATELESS_HTTP=true` by default for tunnel/proxy resilience; opt into `false` only for stateful Streamable HTTP clients.
 
 ## Container Deployment
 

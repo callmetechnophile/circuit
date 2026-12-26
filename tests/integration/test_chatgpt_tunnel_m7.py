@@ -131,7 +131,7 @@ async def test_streamable_http_mcp_auth_isolation_policies_and_shared_stdio(
             # 2. Reader: init, discovery (37 tools), isolation, read OK, write DENIED
             async def _reader_checks(session: ClientSession) -> None:
                 tools = [t.name for t in (await session.list_tools()).tools]
-                assert len(tools) == 37
+                assert len(tools) == 49
                 assert "sync_trigger" not in tools
                 assert "decision_list" in tools
 
