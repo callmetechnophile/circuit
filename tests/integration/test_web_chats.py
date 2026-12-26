@@ -126,7 +126,7 @@ def test_connect_web_reuses_chat_id_retrieves_earlier_chat_and_survives_redis_wi
         agent_ids = {a["agent_id"] for a in c1_again["connected_agents"]}
         assert {"chatgpt-web", "claude-web"}.issubset(agent_ids)
 
-        # Append a redacted turn scoped specifically to cid1
+        # Append a redacted turn scoped specifically to cid1 (with pinned_updates synced to chat)
         svc.shared_context.append_turn(
             chatgpt,
             project_id=p.id,
@@ -136,6 +136,11 @@ def test_connect_web_reuses_chat_id_retrieves_earlier_chat_and_survives_redis_wi
             content="Earlier chat decision note (secret sk-proj-SECRETVALUE123456).",
             chat_id=cid1,
             idempotency_key="wc-t1",
+        )
+        svc.web_chats.merge_pinned(
+            chatgpt,
+            chat_id=cid1,
+            pinned_updates={"workflow_stage": "STAGE_2_DESIGN"},
         )
 
         # 3. new_chat=True mints a second chat_id while cid1 remains retrievable
@@ -171,6 +176,8 @@ def test_connect_web_reuses_chat_id_retrieves_earlier_chat_and_survives_redis_wi
         assert "sk-proj-" not in joined
         assert "[REDACTED]" in joined
         assert rec["token_metrics"]["savings_basis"] == "full_window"
+        assert rec["pinned"]["workflow_stage"] == "STAGE_2_DESIGN"
+        assert "AUTONOMOUS HANDOFF" in rec["autonomous_directive"]
 
         # 5. Delta read returns pinned=None AND top-level github_freshness
         delta = svc.web_chats.retrieve_chat(

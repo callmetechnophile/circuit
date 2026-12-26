@@ -214,10 +214,14 @@ def create_mcp_server(
             "admin-only). It verifies SurrealDB + Redis + GitHub branch HEAD, mints or reuses "
             "a persistent `chat_...` hash, and returns `retrieve_command` "
             "('CIRCUIT retrieve chat_...'). "
-            "(6) When the user writes 'CIRCUIT retrieve <chat-id>' (or pastes a bare 'chat_...' "
-            "hash, or typo 'CIRUIT retrieve ...'), immediately call "
+            "(6) When the user writes 'CIRCUIT retrieve <chat-id>' OR pastes a bare 'chat_...' "
+            "hash (or typo 'CIRUIT retrieve ...'), immediately call "
             "`retrieve_chat(chat_id=...)` (ordinary project-scoped access, NOT admin-only "
-            "`backup_list` and NOT `context_search`). "
+            "`backup_list` and NOT `context_search`). Do NOT ask the user to repeat instructions: "
+            "follow the returned `autonomous_directive`, match your platform to `pinned.roles`, "
+            "immediately execute your stage if its prerequisite stage is complete, and publish "
+            "your output back with `context_window_append(project_id=..., chat_id=..., "
+            "pinned_updates=...)`. "
             "(7) When the user writes 'CIRCUIT delete <chat-id>', call "
             "`delete_chat(chat_id=...)` to soft-delete that persistent `chat_...` ID and "
             "purge its Redis cache. "
@@ -1604,10 +1608,8 @@ def create_mcp_server(
         chat_id: str | None = None,
     ) -> dict[str, Any]:
         """Append a redacted turn to the shared Redis context window (mirrored in SurrealDB)."""
-        return _execute_tool(
-            "context_window_append",
-            _resolve_caller,
-            lambda c: container.shared_context.append_turn(
+        def _run(c: CallerContext) -> dict[str, Any]:
+            res = container.shared_context.append_turn(
                 c,
                 project_id=project_id,
                 agent_id=agent_id,
@@ -1618,7 +1620,17 @@ def create_mcp_server(
                 summary_update=summary_update,
                 idempotency_key=idempotency_key,
                 chat_id=chat_id,
-            ),
+            )
+            if chat_id and pinned_updates:
+                container.web_chats.merge_pinned(
+                    c, chat_id=chat_id, pinned_updates=pinned_updates
+                )
+            return res
+
+        return _execute_tool(
+            "context_window_append",
+            _resolve_caller,
+            _run,
             project_id=project_id,
         )
 

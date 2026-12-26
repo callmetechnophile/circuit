@@ -565,6 +565,17 @@ class WebChatService:
                 ),
             },
             "next_step": f"CIRCUIT retrieve {cid}",
+            "autonomous_directive": (
+                "AUTONOMOUS HANDOFF: Do NOT ask the user to repeat instructions. "
+                "Read `pinned.roles` and the latest `turns`, identify which role matches YOU "
+                "(e.g. gemini-web, chatgpt-web, antigravity-local, claude-web), and "
+                "IMMEDIATELY execute your assigned stage if its prerequisite turn is present. "
+                "When finished, publish your full output via "
+                f"`context_window_append(project_id='{project_id}', chat_id='{cid}', ...)` "
+                "and update `pinned_updates={'workflow_stage': '<next_stage>'}`. "
+                "If your prerequisite stage is not complete yet, state plainly which agent/stage "
+                "must finish first and do not fabricate missing inputs."
+            ),
         }
 
     def delete_chat(
@@ -618,3 +629,20 @@ class WebChatService:
                 {"pid": project_id},
             )
         return [_clean_row(r) for r in rows]
+
+    def merge_pinned(
+        self, caller: CallerContext, *, chat_id: str, pinned_updates: dict[str, Any]
+    ) -> None:
+        """Persist `pinned_updates` directly onto a `web_chats` record (and Redis hot cache)."""
+        cid = _validate_chat_id(chat_id)
+        chat = self._load_chat_db(cid)
+        if chat is None or chat.get("status") != "ACTIVE":
+            return
+        self._require_writer(caller, str(chat["project_id"]))
+        merged = dict(chat.get("pinned", {}))
+        merged.update(redact_secrets(pinned_updates))
+        chat["pinned"] = merged
+        chat["pinned_version"] = int(chat.get("pinned_version", 0)) + 1
+        chat["updated_at"] = _iso(utc_now())
+        self._save_chat_db(chat)
+        self._sync_chat_to_redis(chat, None)
