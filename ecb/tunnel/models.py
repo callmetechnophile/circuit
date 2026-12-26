@@ -59,6 +59,7 @@ class TunnelSessionDTO(BaseModel):
     expires_at: datetime
     last_acknowledged_sequence: int = 0
     pair_hash: str | None = None
+    pair_expires_at: datetime | None = None
     conversation_title: str | None = None
     peer_session_id: str | None = None
     peer_client_id: str | None = None

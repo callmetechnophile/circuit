@@ -81,8 +81,9 @@ Fields: `session_id`, `project_id`, `client_id`, `client_type`, `transport`, `se
 ## 4.1 Symmetric One-Hash Conversation Pairing
 
 Either peer (**Web → IDE** or **IDE → Web**) may initiate pairing:
-1. Initiator calls `pair_conversation(project_id, conversation_title, client_type, transport)` → stores SHA-256 `pair_hash` in `tunnel_sessions` (never plaintext) and returns a single `cir_<20 hex>` pairing code.
-2. Responder calls `join_conversation(pair_code, client_type, transport)` → verifies `sha256(pair_code)` against the host session (enforcing project isolation, role checks, and expiry/close checks), cross-links `peer_session_id` / `peer_client_id` on both sessions, emits an automatic `peer_joined` system message to the initiator, and returns any pending messages immediately.
+1. Initiator writes **`CIRCUIT connect`** → calls `pair_conversation(project_id?, conversation_title, client_type, transport)` → stores SHA-256 `pair_hash` with a **strict 5-minute TTL (`pair_expires_at`, 300s)** in `tunnel_sessions` (never plaintext) and returns `cir_<20 hex>` + `paste_prompt: "CIRCUIT join cir_..."`. Rejected with `ConflictError` if the caller already has an active linked session in that project.
+2. Responder pastes **`CIRCUIT join cir_...`** → calls `join_conversation(pair_code, client_type, transport)` → verifies hash & 5-minute TTL (scrubs expired hash immediately), rejects if either side is already connected or the pairing code was already used, cross-links `peer_session_id` / `peer_client_id`, emits `peer_joined`, and returns pending messages.
+3. Either side writes **`CIRCUIT disconnect`** → calls `disconnect_conversation()` → closes **both** linked sessions, emits `peer_disconnected`, and permanently deletes `pair_hash` / `pair_expires_at` (`NONE`) from SurrealDB so the old hash can never be reused.
 
 ## 5. Message Envelope & Delivery Semantics
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import random
@@ -44,6 +45,9 @@ _PENDING_STATES = (
     DeliveryStatus.RETRYING.value,
 )
 _MAX_TX_RETRIES = 6
+
+
+_PAIR_CODE_TTL_SECONDS = 300  # Pairing hash valid strictly for 5 minutes
 
 
 def _iso(dt: datetime) -> str:
@@ -128,6 +132,8 @@ class TunnelService:
         data["created_at"] = _iso(session.created_at)
         data["last_seen"] = _iso(session.last_seen)
         data["expires_at"] = _iso(session.expires_at)
+        if session.pair_expires_at is not None:
+            data["pair_expires_at"] = _iso(session.pair_expires_at)
         self._db.query_checked(
             "UPSERT type::thing($table, $sid) CONTENT $data;",
             {"table": _SESSIONS, "sid": session.session_id, "data": data},
@@ -287,6 +293,21 @@ class TunnelService:
     def _hash_pair_code(pair_code: str) -> str:
         return hashlib.sha256(pair_code.strip().lower().encode("utf-8")).hexdigest()
 
+    def _active_linked_session(self, project_id: str, client_id: str) -> TunnelSessionDTO | None:
+        rows = self._db.query_rows(
+            f"SELECT * FROM {_SESSIONS} "
+            "WHERE project_id = $pid AND client_id = $cid "
+            "AND session_status = 'ACTIVE' AND peer_session_id != NONE "
+            "ORDER BY created_at DESC LIMIT 1;",
+            {"pid": project_id, "cid": client_id},
+        )
+        if not rows:
+            return None
+        sess = self._refresh_session_liveness(TunnelSessionDTO.model_validate(_clean_row(rows[0])))
+        if sess.session_status == SessionStatus.ACTIVE and sess.peer_session_id:
+            return sess
+        return None
+
     def pair_conversation(
         self,
         caller: CallerContext,
@@ -298,10 +319,17 @@ class TunnelService:
         ttl_seconds: int | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Create a persistent session bound to a single shareable pairing hash (one paste)."""
+        """Create a session bound to a 5-min pairing hash (rejects if already linked)."""
         self._require_writer(caller, project_id)
+        existing_link = self._active_linked_session(project_id, caller.client_id)
+        if existing_link is not None:
+            raise ConflictError(
+                "Already connected to an active peer session in this project "
+                f"(session '{existing_link.session_id}'). Run 'CIRCUIT disconnect' first."
+            )
         now = utc_now()
         ttl = ttl_seconds or self._settings.tunnel_session_ttl_seconds
+        pair_expires_at = now + timedelta(seconds=_PAIR_CODE_TTL_SECONDS)
         seed = f"{project_id}|{caller.client_id}|{conversation_title}|{_iso(now)}|{new_uuid()}"
         digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()
         pair_code = f"cir_{digest[:20]}"
@@ -318,6 +346,7 @@ class TunnelService:
             expires_at=now + timedelta(seconds=ttl),
             last_acknowledged_sequence=0,
             pair_hash=pair_hash,
+            pair_expires_at=pair_expires_at,
             conversation_title=conversation_title[:160],
             metadata=dict(metadata or {}),
         )
@@ -344,8 +373,12 @@ class TunnelService:
             "project_id": session.project_id,
             "conversation_title": session.conversation_title,
             "client_id": session.client_id,
+            "pair_expires_at": _iso(pair_expires_at),
+            "pair_ttl_seconds": _PAIR_CODE_TTL_SECONDS,
             "expires_at": _iso(session.expires_at),
-            "next_step": f"Paste 'CIRCUIT join {pair_code}' into {peer_hint} to auto-connect.",
+            "next_step": (
+                f"Paste 'CIRCUIT join {pair_code}' into {peer_hint} within 5 minutes."
+            ),
         }
 
     def join_conversation(
@@ -356,7 +389,7 @@ class TunnelService:
         client_type: str = "ide",
         transport: str = "stdio",
     ) -> dict[str, Any]:
-        """Verify a pairing hash in SurrealDB, link both sessions, and pull pending messages."""
+        """Verify a 5-min pairing hash in SurrealDB, link peers, and reject duplicate links."""
         cleaned = pair_code.strip().strip('"').strip("'").lower()
         if not cleaned.startswith("cir_") or len(cleaned) < 12:
             raise DomainError("Invalid pairing code format (expected cir_...).", code="VALIDATION")
@@ -366,7 +399,7 @@ class TunnelService:
             {"ph": pair_hash},
         )
         if not rows:
-            raise NotFoundError("Pairing code not found or expired.")
+            raise NotFoundError("Pairing code not found, already used, or disconnected.")
         peer = self._refresh_session_liveness(TunnelSessionDTO.model_validate(_clean_row(rows[0])))
         self._require_writer(caller, peer.project_id)
         if peer.session_status in (SessionStatus.CLOSED, SessionStatus.EXPIRED):
@@ -374,6 +407,25 @@ class TunnelService:
                 f"Paired session is {peer.session_status.value}; generate a new pairing code."
             )
         now = utc_now()
+        if peer.pair_expires_at is not None and peer.pair_expires_at <= now:
+            # Scrub expired hash so it can never be queried again.
+            peer.pair_hash = None
+            peer.pair_expires_at = None
+            self._save_session(peer)
+            raise ConflictError(
+                "Pairing code expired (5-minute limit). Run 'CIRCUIT connect' again."
+            )
+        if peer.peer_session_id is not None:
+            raise ConflictError(
+                "Connection already established for this pairing code. "
+                "Run 'CIRCUIT disconnect' first before reconnecting."
+            )
+        existing_link = self._active_linked_session(peer.project_id, caller.client_id)
+        if existing_link is not None:
+            raise ConflictError(
+                "Already connected to an active peer session in this project "
+                f"(session '{existing_link.session_id}'). Run 'CIRCUIT disconnect' first."
+            )
         ttl = self._settings.tunnel_session_ttl_seconds
         local_sess = TunnelSessionDTO(
             session_id=new_uuid(),
@@ -387,6 +439,7 @@ class TunnelService:
             expires_at=now + timedelta(seconds=ttl),
             last_acknowledged_sequence=0,
             pair_hash=pair_hash,
+            pair_expires_at=peer.pair_expires_at,
             conversation_title=peer.conversation_title,
             peer_session_id=peer.session_id,
             peer_client_id=peer.client_id,
@@ -435,6 +488,119 @@ class TunnelService:
             "peer_session_id": peer.session_id,
             "pending_messages": pending["messages"],
             "pending_count": pending["count"],
+        }
+
+    def disconnect_conversation(
+        self,
+        caller: CallerContext,
+        *,
+        session_id: str | None = None,
+        pair_code: str | None = None,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Disconnect both linked sessions and permanently delete their pairing hash key."""
+        target: TunnelSessionDTO | None = None
+        if session_id:
+            target = self._load_session(session_id)
+        elif pair_code:
+            cleaned = pair_code.strip().strip('"').strip("'").lower()
+            ph = self._hash_pair_code(cleaned)
+            rows = self._db.query_rows(
+                f"SELECT * FROM {_SESSIONS} WHERE pair_hash = $ph "
+                "ORDER BY created_at DESC LIMIT 1;",
+                {"ph": ph},
+            )
+            if not rows:
+                raise NotFoundError("Pairing code not found or already disconnected.")
+            target = TunnelSessionDTO.model_validate(_clean_row(rows[0]))
+        else:
+            clauses = ["client_id = $cid", "session_status IN ['ACTIVE', 'DISCONNECTED']"]
+            params: dict[str, Any] = {"cid": caller.client_id}
+            if project_id:
+                clauses.append("project_id = $pid")
+                params["pid"] = project_id
+            rows = self._db.query_rows(
+                f"SELECT * FROM {_SESSIONS} WHERE {' AND '.join(clauses)} "
+                "ORDER BY created_at DESC LIMIT 1;",
+                params,
+            )
+            if rows:
+                target = TunnelSessionDTO.model_validate(_clean_row(rows[0]))
+        if target is None:
+            raise NotFoundError("No active paired session found to disconnect.")
+
+        self._require_writer(caller, target.project_id)
+        if (
+            not caller.is_admin
+            and target.client_id != caller.client_id
+            and target.peer_client_id != caller.client_id
+        ):
+            raise AuthorizationError("Cannot disconnect a session owned by another client.")
+
+        now = utc_now()
+        peer_id = target.peer_session_id
+        peer_client = target.peer_client_id
+        old_hash = target.pair_hash
+        closed_ids: list[str] = []
+
+        # Notify peer best-effort before closing so it sees disconnect cleanly.
+        if peer_client and target.session_status == SessionStatus.ACTIVE:
+            with contextlib.suppress(Exception):
+                self.message_send(
+                    caller,
+                    SendMessageInput(
+                        project_id=target.project_id,
+                        session_id=target.session_id,
+                        recipient_id=peer_client,
+                        message_type=MessageType.SYSTEM,
+                        idempotency_key=f"peer-disconnect-{target.session_id}",
+                        payload={
+                            "event": "peer_disconnected",
+                            "by_client_id": caller.client_id,
+                            "session_id": target.session_id,
+                        },
+                    ),
+                )
+
+        for sid in [s for s in (target.session_id, peer_id) if s]:
+            try:
+                s = self._load_session(sid)
+                s.session_status = SessionStatus.CLOSED
+                s.closed_reason = "disconnected_by_user"
+                s.pair_hash = None
+                s.pair_expires_at = None
+                s.peer_session_id = None
+                s.peer_client_id = None
+                s.last_seen = now
+                self._save_session(s)
+                closed_ids.append(sid)
+            except NotFoundError:
+                pass
+
+        # Ensure no leftover session still carries the deleted pairing hash.
+        if old_hash:
+            self._db.query_checked(
+                f"UPDATE {_SESSIONS} SET pair_hash = NONE, pair_expires_at = NONE, "
+                "session_status = 'CLOSED', closed_reason = 'disconnected_by_user' "
+                "WHERE pair_hash = $ph;",
+                {"ph": old_hash},
+            )
+
+        log_event(
+            _logger,
+            logging.INFO,
+            "tunnel conversation disconnected",
+            request_id=caller.request_id,
+            project_id=target.project_id,
+            client_id=caller.client_id,
+            operation="disconnect_conversation",
+            result="DISCONNECTED",
+        )
+        return {
+            "disconnected": True,
+            "hash_deleted": bool(old_hash),
+            "closed_sessions": closed_ids,
+            "project_id": target.project_id,
         }
 
     # ------------------------------------------------------------------

@@ -430,6 +430,7 @@ def test_one_hash_pair_and_join_conversation(
         pair_code = paired["pair_code"]
         assert pair_code.startswith("cir_")
         assert paired["paste_prompt"] == f"CIRCUIT join {pair_code}"
+        assert paired["pair_ttl_seconds"] == 300
 
         # Raw pair_code must NOT be stored plaintext in SurrealDB
         raw_sess = svc.tunnel.get_session(web, paired["session_id"])
@@ -469,10 +470,43 @@ def test_one_hash_pair_and_join_conversation(
         assert web_inbox["messages"][0]["payload"]["event"] == "peer_joined"
         assert web_inbox["messages"][0]["payload"]["peer_client_id"] == "antigravity-local"
 
-        # Closing paired session blocks subsequent joins
-        svc.tunnel.close_session(web, paired["session_id"])
+        # Already-connected peers MUST reject re-pairing or joining another hash
+        with pytest.raises(ConflictError):
+            svc.tunnel.pair_conversation(web, project_id=p.id, conversation_title="Dup")
+        with pytest.raises(ConflictError):
+            svc.tunnel.pair_conversation(ide, project_id=p.id, conversation_title="Dup IDE")
         with pytest.raises(ConflictError):
             svc.tunnel.join_conversation(ide, pair_code=pair_code)
+        other_web = _make_agent("claude-web", p.id)
+        fresh_pair = svc.tunnel.pair_conversation(other_web, project_id=p.id)
+        with pytest.raises(ConflictError):
+            svc.tunnel.join_conversation(ide, pair_code=fresh_pair["pair_code"])
+
+        # Disconnect closes BOTH linked sessions & permanently deletes pair_hash
+        disc = svc.tunnel.disconnect_conversation(ide)
+        assert disc["disconnected"] is True
+        assert disc["hash_deleted"] is True
+        assert set(disc["closed_sessions"]) == {paired["session_id"], joined["session_id"]}
+        assert svc.tunnel.get_session(web, paired["session_id"]).pair_hash is None
+        assert svc.tunnel.get_session(ide, joined["session_id"]).pair_hash is None
+        with pytest.raises(DomainError):
+            svc.tunnel.join_conversation(ide, pair_code=pair_code)
+        disc_inbox = svc.tunnel.message_receive(web, project_id=p.id)
+        assert any(
+            m["payload"].get("event") == "peer_disconnected" for m in disc_inbox["messages"]
+        )
+
+        # Verify 5-minute TTL expiry scrubs hash from SurrealDB
+        svc.tunnel.close_session(other_web, fresh_pair["session_id"])
+        exp_pair = svc.tunnel.pair_conversation(web, project_id=p.id, conversation_title="Exp")
+        exp_sess = svc.tunnel.get_session(web, exp_pair["session_id"])
+        svc.tunnel._save_session(
+            exp_sess.model_copy(update={"pair_expires_at": utc_now() - timedelta(seconds=1)})
+        )
+        with pytest.raises(ConflictError):
+            svc.tunnel.join_conversation(ide, pair_code=exp_pair["pair_code"])
+        assert svc.tunnel.get_session(web, exp_pair["session_id"]).pair_hash is None
+        svc.tunnel.close_session(web, exp_pair["session_id"])
 
         # Reverse direction: IDE generates hash -> Web agent verifies & joins identically!
         ide_paired = svc.tunnel.pair_conversation(

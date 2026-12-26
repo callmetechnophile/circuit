@@ -180,6 +180,8 @@ def create_mcp_server(
             "(2) When the user writes 'CIRCUIT join cir_...' (or pastes a bare 'cir_...' code), "
             "immediately call join_conversation(pair_code=...) and confirm the linked peer, "
             "conversation title, and any pending messages. "
+            "(3) When the user writes 'CIRCUIT disconnect' (or 'disconnect'), immediately call "
+            "disconnect_conversation() to close both sessions and delete the pairing hash. "
             "Frozen decisions and specifications are immutable and require explicit supersession. "
             "Cloud database sync is retired; local persistent SurrealDB is the sole authority."
         ),
@@ -1255,6 +1257,22 @@ def create_mcp_server(
             lambda c: container.tunnel.join_conversation(
                 c, pair_code=pair_code, client_type=client_type, transport=transport
             ),
+        )
+
+    @mcp.tool()
+    def disconnect_conversation(
+        session_id: str | None = None,
+        pair_code: str | None = None,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """TRIGGER: 'CIRCUIT disconnect'. Closes both linked sessions and deletes the pair hash."""
+        return _execute_tool(
+            "disconnect_conversation",
+            _resolve_caller,
+            lambda c: container.tunnel.disconnect_conversation(
+                c, session_id=session_id, pair_code=pair_code, project_id=project_id
+            ),
+            project_id=project_id,
         )
 
     # ------------------------------------------------------------------
