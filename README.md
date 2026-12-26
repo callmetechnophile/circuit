@@ -79,8 +79,8 @@ flowchart LR
 # Install directly from GitHub (CLI: circuit-api, circuit-mcp, circuit-oauth-gateway, circuit-install)
 pip install "git+https://github.com/callmetechnophile/circuit.git"
 
-# PyPI package (`circuit-ai`) — automated via Trusted Publishing once enabled on pypi.org
-# pip install circuit-ai
+# PyPI package (`cxrcxxt-mcp`)
+pip install cxrcxxt-mcp
 ```
 
 ---

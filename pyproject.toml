@@ -3,7 +3,7 @@ requires = ["setuptools>=69.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "circuit-ai"
+name = "cxrcxxt-mcp"
 version = "1.0.0"
 description = "CIRCUIT — A tool that connects web agents to local IDEs."
 readme = "README.md"
