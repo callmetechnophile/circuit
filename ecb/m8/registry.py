@@ -174,48 +174,6 @@ PLATFORM_REGISTRY: dict[str, PlatformSpec] = {
             "2026-12-26T10:17:56.932154+00:00, Google IP 108.177.69.201)."
         ),
     ),
-    "perplexity-web": PlatformSpec(
-        id="perplexity-web",
-        name="Perplexity Web",
-        interface="Web (Plugins / Customize -> Connectors)",
-        mcp_supported=True,
-        connection_mode=ConnectionMode.DIRECT_HTTP,
-        supported_transports=["Streamable HTTP"],
-        deprecated_transports=["SSE"],
-        auth_methods=["OAuth 2.1", "API Key (Bearer)", "None"],
-        requires_https=True,
-        supports_private_tunnel=False,
-        supports_custom_headers=True,
-        supports_localhost=False,
-        oauth_redirect_uris=[
-            "https://www.perplexity.ai/rest/connections/oauth_callback",
-            "https://enterprise.perplexity.ai/rest/connections/oauth_callback",
-        ],
-        form_fields=[
-            "Name (max 64 chars)",
-            "MCP Server URL (HTTPS)",
-            "Transport (Streamable HTTP)",
-            "Authentication",
-        ],
-        tool_limit=None,
-        account_restrictions=(
-            "Custom remote MCP connectors require eligible Perplexity Pro/Max/Enterprise tier."
-        ),
-        unsupported_capabilities=[
-            "Direct localhost URLs without public HTTPS ingress",
-            "OpenAI Secure MCP Tunnel",
-        ],
-        docs_url="https://docs.perplexity.ai/",
-        notes=(
-            "Also supports `perplexity computer connectors create` CLI syntax "
-            "for remote Streamable HTTP connectors."
-        ),
-        baseline_status=CompatibilityStatus.CONFIGURATION_GENERATED,
-        baseline_evidence=(
-            "Researched from official Perplexity remote MCP connector docs; "
-            "public HTTPS ingress not yet provisioned."
-        ),
-    ),
     "meta-muse": PlatformSpec(
         id="meta-muse",
         name="Meta Muse",

@@ -39,7 +39,6 @@ def main() -> int:
             "chatgpt-web",
             "claude-web",
             "gemini-enterprise",
-            "perplexity-web",
             "meta-muse",
             "generic-http",
         ],

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate CIRCUIT Perplexity/Agent Plugin manifests and build reproducible release ZIP."""
+"""Validate CIRCUIT Agent Plugin manifests and build reproducible release ZIP."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 
 _FIXED_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$")
-_PERPLEXITY_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_PLUGIN_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _RESERVED_NAMES = frozenset({"user", "org", "project", "global", "space", "builtin"})
 _ALLOWED_PLUGIN_JSON_KEYS = frozenset(
     {"name", "version", "description", "author", "homepage", "repository", "license", "keywords"}
@@ -25,7 +25,7 @@ _BINARY_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico"})
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 _LEGACY_BRAND_RE = re.compile(r"\bECB\b|Engineering Context Bridge", re.IGNORECASE)
 _FORBIDDEN_NAMES = frozenset({".git", "node_modules", "__pycache__", ".env", ".DS_Store"})
-_MAX_BYTES = 20 * 1024 * 1024  # 20 MiB Perplexity upload limit
+_MAX_BYTES = 20 * 1024 * 1024  # 20 MiB Agent Plugin archive limit
 _SECRET_RE = re.compile(
     r"(sk-proj-|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|"
     r"ecb_key_[A-Za-z0-9_-]{8,}|BEGIN [A-Z ]*PRIVATE KEY)"
@@ -134,8 +134,8 @@ def validate_distribution(repo_root: Path) -> dict[str, Any]:
 
     pj = _read_json(plugin_json_path)
     name = str(pj.get("name", ""))
-    if not name or len(name) > 64 or not _PERPLEXITY_NAME_RE.match(name):
-        raise ValueError(f"plugin.json name '{name}' violates Perplexity naming rules.")
+    if not name or len(name) > 64 or not _PLUGIN_NAME_RE.match(name):
+        raise ValueError(f"plugin.json name '{name}' violates Agent Plugins naming rules.")
     if name in _RESERVED_NAMES:
         raise ValueError(f"plugin.json name '{name}' is reserved.")
     desc = str(pj.get("description", ""))
@@ -216,7 +216,7 @@ def verify_zip_archive(zip_path: Path) -> dict[str, Any]:
                 "ZIP must place plugin.json, assets/icon.png, assets/circuit-logo.png, "
                 "and skills/circuit/SKILL.md at root."
             )
-        if any(n.startswith(("circuit-perplexity-plugin/", "plugin/")) for n in names):
+        if any(n.startswith(("circuit-plugin/", "plugin/")) for n in names):
             raise ValueError("ZIP must not wrap files inside an enclosing top-level folder.")
         with tempfile.TemporaryDirectory() as tmp:
             zf.extractall(tmp)
@@ -242,7 +242,7 @@ def verify_zip_archive(zip_path: Path) -> dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Validate & package CIRCUIT Perplexity Plugin.")
+    parser = argparse.ArgumentParser(description="Validate & package CIRCUIT Agent Plugin.")
     parser.add_argument("--repo-root", default=str(Path(__file__).resolve().parent.parent))
     parser.add_argument("--out-dir", default="dist")
     parser.add_argument("--validate-only", action="store_true")
@@ -264,7 +264,7 @@ def main() -> int:
         return 0
 
     out_dir = Path(args.out_dir).resolve()
-    zip_name = f"circuit-perplexity-plugin-v{meta['version']}.zip"
+    zip_name = f"circuit-plugin-v{meta['version']}.zip"
     zip_path = out_dir / zip_name
     digest = build_reproducible_zip(meta["plugin_dir"], zip_path)
     check = verify_zip_archive(zip_path)

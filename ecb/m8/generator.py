@@ -86,7 +86,7 @@ def generate_platform_artifact(
             setup_instructions=[
                 f"{spec.name} does not support custom remote MCP connectors.",
                 "Use a supported platform (e.g. 'gemini-enterprise', 'chatgpt-web', "
-                "'claude-web', or 'perplexity-web').",
+                "or 'claude-web').",
             ],
             blockers=[
                 spec.account_restrictions or "Custom remote MCP unsupported on this surface."
@@ -316,7 +316,7 @@ def generate_platform_artifact(
             docs_url=spec.docs_url,
         )
 
-    # 4. Remote-HTTPS-only web platforms: Claude Web, Gemini Enterprise, Perplexity Web, Meta Muse
+    # 4. Remote-HTTPS-only web platforms: Claude Web, Gemini Enterprise, Meta Muse
     if not eff_public_url or not eff_public_url.startswith("https://"):
         blockers.append(
             f"{spec.name} requires a publicly reachable HTTPS Streamable HTTP URL "
@@ -380,25 +380,6 @@ def generate_platform_artifact(
             "Register Gemini Enterprise as an OAuth 2.0 client with redirect URI "
             "https://vertexaisearch.cloud.google.com/oauth-redirect.",
             "Create a Custom MCP Data Store using Streamable HTTP only (SSE unsupported).",
-            "Return to ECB and click Verify Connection.",
-        ]
-    elif spec.id == "perplexity-web":
-        headers = {"Authorization": "Bearer <ECB_CLIENT_API_KEY>"}
-        cfg_payload = {
-            "name": profile_label[:64],
-            "url": display_url or "<PUBLIC_HTTPS_MCP_URL>",
-            "transport": "streamable-http",
-            "auth": "api-key",
-        }
-        cli_cmd = (
-            f'perplexity computer connectors create "{profile_label[:64]}" '
-            f'--url {display_url or "<PUBLIC_HTTPS_MCP_URL>"} '
-            "--transport streamable-http --auth oauth"
-        )
-        instructions = [
-            "Expose http://127.0.0.1:8000/mcp via a public HTTPS ingress (e.g. Cloudflare Tunnel).",
-            "Open Perplexity Plugins / Customize -> Connectors -> Add custom -> Remote.",
-            "Enter the HTTPS URL, select Streamable HTTP, and configure OAuth or Bearer key.",
             "Return to ECB and click Verify Connection.",
         ]
     elif spec.id == "meta-muse":

@@ -29,7 +29,7 @@ CIRCUIT was previously developed under **ECB / Engineering Context Bridge** and 
 - [Platform compatibility](#platform-compatibility)
 - [Installation](#installation)
 - [Run locally](#run-locally)
-- [Build the Perplexity plugin](#build-the-perplexity-plugin)
+- [Build the plugin](#build-the-plugin)
 - [Releases](#releases)
 - [Security](#security)
 - [Development and validation](#development-and-validation)
@@ -62,7 +62,6 @@ flowchart TB
   subgraph Agents["Web agents and local agent clients"]
     CHATGPT["ChatGPT Web"]
     CLAUDE["Claude Web"]
-    PERPLEXITY["Perplexity Computer"]
     GEMINI["Gemini Enterprise / supported Gemini surface"]
     IDE["Antigravity and local MCP clients"]
   end
@@ -79,7 +78,6 @@ flowchart TB
   DB[("Local SurrealDB")]
   CHATGPT --> OAI --> MCP
   CLAUDE --> HTTPS
-  PERPLEXITY --> HTTPS
   GEMINI --> HTTPS
   HTTPS --> API --> MCP
   IDE --> STDIO --> MCP
@@ -124,8 +122,7 @@ Compatibility is tracked per product surface. A configured or initialized connec
 | ChatGPT Web | OpenAI Secure MCP Tunnel | **Functionally verified** in M7 live validation |
 | Claude Web | Remote Streamable HTTP + OAuth 2.1 | **Functionally verified** in project compatibility records |
 | Generic MCP HTTP client | Streamable HTTP + configured authentication | **Functionally verified** in local validation |
-| Gemini Enterprise / Team | Remote Streamable HTTP + Google-supported auth | **Connection verified**; consult current matrix for tool-call evidence |
-| Perplexity Computer | Plugin/skill package plus separately configured remote MCP connector | **Package/configuration available; live connection must be validated per deployment** |
+| Gemini Enterprise / Team | Remote Streamable HTTP + One-Click OAuth 2.1 / OAuth 2.0 | **Functionally verified** (live `project_list` tool call) |
 | Gemini consumer web | Custom remote MCP connector | **Unsupported** in current compatibility record |
 | Meta Muse | Remote MCP configuration | **Configuration generated; live connection not verified** |
 
@@ -161,15 +158,6 @@ sh install/install.sh install --clients antigravity,claude-code,cursor,vscode
 
 The installer is intended to back up existing MCP configuration and preserve unrelated server entries. Review its output and client-specific instructions in [integrations](integrations/) and the [installation guide](docs/installation/README.md).
 
-### Perplexity Computer
-
-1. Build or download the versioned plugin ZIP (see [Build the Perplexity plugin](#build-the-perplexity-plugin) and [Releases](#releases)).
-2. In Perplexity Computer, open **Plugins → Add custom → Upload plugin or skill**.
-3. Upload the ZIP.
-4. For live tools, separately configure a supported remote MCP connector using a deployed HTTPS endpoint and the authentication flow supported by Perplexity.
-
-Uploading the skill/plugin installs agent-side instructions and metadata. It does **not** connect to a local IDE, local STDIO server, or SurrealDB by itself.
-
 ### Gemini and other remote MCP clients
 
 Remote clients need a publicly reachable HTTPS MCP endpoint, deployed behind secure ingress/tunnel and authenticated according to the target client's supported flow. A GitHub repository URL is not an MCP endpoint.
@@ -196,7 +184,7 @@ python -m apps.api.main
 
 For remote access, follow the [installation guide](docs/installation/README.md), [security documentation](docs/security.md), and [tunnel runbook](deployment/tunnel/README.md). Never expose SurrealDB directly.
 
-## Build the Perplexity plugin
+## Build the plugin
 
 The plugin source package is in `plugin/`. The packaging script validates plugin metadata, skill frontmatter, required icon assets, marketplace metadata, optional remote MCP configuration, secret patterns, archive structure, and size limits.
 
@@ -209,7 +197,7 @@ Expected output:
 
 ```text
 dist/
-├── circuit-perplexity-plugin-v0.1.0.zip
+├── circuit-plugin-v0.1.0.zip
 └── SHA256SUMS.txt
 ```
 
@@ -225,11 +213,11 @@ sha256sum -c SHA256SUMS.txt
 
 **Windows PowerShell**
 ```powershell
-Get-FileHash .\dist\circuit-perplexity-plugin-v0.1.0.zip -Algorithm SHA256
+Get-FileHash .\dist\circuit-plugin-v0.1.0.zip -Algorithm SHA256
 Get-Content .\dist\SHA256SUMS.txt
 ```
 
-See [Perplexity installation](docs/perplexity-installation.md) for upload and remote-connector setup.
+See [the installation guide](docs/installation/README.md) for setup details.
 
 ## Releases
 
@@ -283,8 +271,8 @@ Some integration tests require a running local SurrealDB instance and explicit t
 **Installation and integrations**
 - [Installation guide](docs/installation/README.md)
 - [Installation architecture audit](docs/installation/architecture-audit.md)
-- [Perplexity Computer installation](docs/perplexity-installation.md)
 - [Plugin source and manifest](plugin/)
+- [Gemini](integrations/gemini/)
 - [Antigravity](integrations/antigravity/)
 - [Claude](integrations/claude/)
 - [Cursor](integrations/cursor/)
@@ -303,7 +291,7 @@ Some integration tests require a running local SurrealDB instance and explicit t
 
 ## Project status
 
-CIRCUIT is under active development. The repository contains a local MCP implementation, client configuration/install tooling, persistent engineering-context storage, a Perplexity plugin package definition, and a reproducible packaging/release workflow, alongside recorded validation for selected client surfaces.
+CIRCUIT is under active development. The repository contains a local MCP implementation, client configuration/install tooling, persistent engineering-context storage, an Agent Plugin package definition, and a reproducible packaging/release workflow, alongside recorded validation for selected client surfaces.
 
 The compatibility matrix is the source of truth for platform verification. Remote client availability, OAuth callbacks, product-tier restrictions, and local-bridge reachability vary by platform and deployment. A generated configuration or successful connection handshake is not equivalent to end-to-end functional verification.
 

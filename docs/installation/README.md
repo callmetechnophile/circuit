@@ -4,15 +4,13 @@
 
 > **Note on `npx` / `pipx`:** `@circuit-ai/installer` and `circuit-installer` are **not published** to npm/PyPI yet. Use the real, tested repository installers below.
 
-## 1. Perplexity Computer (Remote Plugin / Marketplace)
-
-Perplexity Computer does **not** support local STDIO MCP servers as remote connectors.
+## 1. Agent Plugin Package (Remote / Marketplace)
 
 1. Run your local CIRCUIT bridge (`127.0.0.1:8000`) and minimal OAuth 2.1 `/mcp`-only gateway (`127.0.0.1:8050`) behind an outbound HTTPS tunnel (e.g., Cloudflare Tunnel). Never expose SurrealDB (`127.0.0.1:8010`).
 2. Install via **either**:
-   - **Repository marketplace discovery:** point connected-device discovery at `.agents/plugins/marketplace.json`.
-   - **Plugin ZIP upload:** build locally with `python scripts/package_plugin.py --out-dir dist` (or download from GitHub Releases on tagged versions), verify `SHA256SUMS.txt`, and upload `circuit-perplexity-plugin-v0.1.0.zip`.
-3. Issue a scoped non-admin CIRCUIT API key straight to your clipboard with `python scripts/circuit_key.py perplexity-web` (or `claude-web`, `gemini-enterprise`, `chatgpt-web`, `meta-muse`, `generic-http`) and approve the OAuth consent prompt.
+   - **Repository marketplace discovery:** point discovery at `.agents/plugins/marketplace.json`.
+   - **Plugin ZIP:** build locally with `python scripts/package_plugin.py --out-dir dist` (or download from GitHub Releases on tagged versions), verify `SHA256SUMS.txt`, and use `circuit-plugin-v0.1.0.zip`.
+3. Approve OAuth consent via **Approve on This Computer (One Click)** (or issue a scoped key with `python scripts/circuit_key.py <platform>` for `claude-web`, `gemini-enterprise`, `chatgpt-web`, `meta-muse`, or `generic-http`).
 
 ## 2. Local IDE Installer (Antigravity, Claude Code, Cursor, VS Code)
 
@@ -40,7 +38,7 @@ python install/install.py uninstall --clients antigravity
 ## 3. Manual Schema Templates
 
 See `integrations/`:
-- `integrations/perplexity/` — remote Streamable HTTP / OAuth 2.1
+- `integrations/gemini/` — Gemini Enterprise / Connected Apps (Streamable HTTP + OAuth)
 - `integrations/antigravity/` — `~/.gemini/antigravity/mcp_config.json` (`mcpServers` + `cwd`)
 - `integrations/claude/` — `.mcp.json` (`mcpServers`, `type: stdio`)
 - `integrations/cursor/` — `~/.cursor/mcp.json` (`mcpServers`, `${env:VAR}`)
@@ -53,7 +51,7 @@ See `integrations/`:
 python scripts/package_plugin.py --validate-only
 python scripts/package_plugin.py --out-dir dist
 ```
-Generates `dist/circuit-perplexity-plugin-v0.1.0.zip` and `dist/SHA256SUMS.txt` byte-for-byte deterministically.
+Generates `dist/circuit-plugin-v0.1.0.zip` and `dist/SHA256SUMS.txt` byte-for-byte deterministically.
 
 ## 5. Troubleshooting
 

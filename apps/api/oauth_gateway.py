@@ -2,7 +2,7 @@
 
 Designed to sit behind a TLS ingress (e.g., Cloudflare Tunnel) on a dedicated
 loopback port (default `127.0.0.1:8050`) so external web AI platforms
-(Claude Web, Gemini Enterprise, Perplexity Web, Meta Muse) can connect using
+(Claude Web, Gemini Enterprise, Meta Muse) can connect using
 OAuth 2.1 (PKCE S256 + RFC 7591 DCR + RFC 9728 / RFC 8414 metadata) OR direct
 ECB Bearer API keys.
 
@@ -144,8 +144,6 @@ def _suggest_platform_slug(client_name: str, redirect_uri: str) -> str:
         return "gemini-enterprise"
     if "claude" in combined or "anthropic" in combined:
         return "claude-web"
-    if "perplexity" in combined:
-        return "perplexity-web"
     if "openai" in combined or "chatgpt" in combined:
         return "chatgpt-web"
     if "muse" in combined:

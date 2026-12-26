@@ -7,14 +7,14 @@ description: Connect web AI agents to local IDEs and engineering development env
 
 ## A. Product Introduction
 
-**CIRCUIT** (*A tool that connects web agents to local IDEs.*) is a connectivity and orchestration layer that enables cloud-based AI agents — such as Perplexity Computer, ChatGPT Web, and Claude Web — to securely interact with locally hosted development environments, engineering tools, and a persistent engineering context store via the **Model Context Protocol (MCP)**.
+**CIRCUIT** (*A tool that connects web agents to local IDEs.*) is a connectivity and orchestration layer that enables cloud-based AI agents — such as ChatGPT Web, Claude Web, and Google Gemini — to securely interact with locally hosted development environments, engineering tools, and a persistent engineering context store via the **Model Context Protocol (MCP)**.
 
 Instead of isolating context inside individual chat sessions, CIRCUIT bridges web agents and local IDEs (Antigravity, Claude Code, Cursor, VS Code) over shared, audited, project-scoped records backed by local persistent **SurrealDB**.
 
 ## B. Architecture
 
 ```text
-Web AI Agents (Perplexity / ChatGPT / Claude)
+Web AI Agents (ChatGPT / Claude / Gemini)
         │  HTTPS Streamable HTTP (/mcp) + OAuth 2.1 PKCE (or OpenAI Secure MCP Tunnel)
         ▼
 Remote Relay / OAuth 2.1 /mcp-Only Facade (apps/api/oauth_gateway.py, 127.0.0.1:8050)
@@ -58,11 +58,10 @@ Local IDEs (Antigravity / Claude Code / Cursor / VS Code via local STDIO MCP)
    `python -m apps.api.oauth_gateway --host 127.0.0.1 --port 8050 --upstream http://127.0.0.1:8000 --public-base-url https://<your-domain>`
 4. Publish `127.0.0.1:8050` via an outbound HTTPS tunnel (e.g., named Cloudflare Tunnel).
 
-### 2. Connect Perplexity Computer
-1. Open **Plugins → Add custom → Add MCP connector → Remote**.
-2. Set **MCP Server URL** to `https://<your-domain>/mcp`, **Transport** to `Streamable HTTP`, and **Authentication** to `OAuth`.
-3. Authorize with a **scoped non-admin** CIRCUIT API key on the PKCE `S256` consent page.
-4. For local IDEs (Antigravity, Claude Code, Cursor, VS Code), run `install/install.ps1` (Windows) or `install/install.sh` (macOS/Linux).
+### 2. Connect a Web AI Agent (Claude Web / Gemini / ChatGPT Web)
+1. Configure a remote HTTPS Streamable HTTP connector pointing at `https://<your-domain>/mcp` with **OAuth**.
+2. Approve via **Approve on This Computer (One Click)** on the consent page (or paste a scoped non-admin CIRCUIT API key on headless systems).
+3. For local IDEs (Antigravity, Claude Code, Cursor, VS Code), run `install/install.ps1` (Windows) or `install/install.sh` (macOS/Linux).
 
 ### 3. Verify Connectivity
 - Call `project_list` to confirm authenticated connectivity and project isolation.
@@ -90,7 +89,7 @@ Installing this plugin/skill **does NOT** by itself grant access to a developer'
 
 - Execute shell commands on a developer's machine.
 - Read local IDE files without an active, authenticated CIRCUIT bridge connection.
-- Access a local MCP server (`localhost` / `127.0.0.1`) directly from Perplexity's cloud.
+- Access a local MCP server (`localhost` / `127.0.0.1`) directly from a remote cloud agent.
 - Modify GitHub repositories without an authorized GitHub integration.
 - Query SurrealDB without a valid, running bridge connection and scoped credentials.
 

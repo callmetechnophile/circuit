@@ -277,7 +277,7 @@ async def test_oauth_gateway_route_isolation_dcr_pkce_and_mcp_proxy(
                 plist = json.loads((await session.call_tool("project_list", {})).content[0].text)
                 assert [p["id"] for p in plist["projects"]] == [p1.id]
 
-            # 9. Direct ECB Bearer key pass-through also works (Perplexity / Muse / Generic)
+            # 9. Direct ECB Bearer key pass-through also works (Muse / Generic)
             async with (
                 httpx.AsyncClient(
                     headers={"Authorization": f"Bearer {scoped_key}"}, timeout=15.0

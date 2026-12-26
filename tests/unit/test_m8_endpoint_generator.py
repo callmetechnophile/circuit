@@ -24,7 +24,6 @@ def test_registry_covers_all_required_platforms_and_separates_gemini_surfaces() 
         "claude-web",
         "gemini-web",
         "gemini-enterprise",
-        "perplexity-web",
         "meta-muse",
         "generic-http",
         "antigravity-stdio",
@@ -42,7 +41,7 @@ def test_unprovisioned_remote_platforms_never_invent_urls_or_mark_ready(
 ) -> None:
     monkeypatch.delenv("CONTROL_PLANE_TUNNEL_ID", raising=False)
     cfg = Settings(public_mcp_base_url="", tunnel_id="")
-    for pid in ("claude-web", "gemini-enterprise", "perplexity-web", "meta-muse"):
+    for pid in ("claude-web", "gemini-enterprise", "meta-muse"):
         art = generate_platform_artifact(get_platform_spec(pid), cfg)
         assert art.ready is False
         assert art.endpoint_url is None
@@ -63,13 +62,6 @@ def test_provisioned_https_platforms_generate_valid_configs_without_url_secrets(
     assert claude.ready is False  # Not yet verified!
     assert "https://claude.ai/api/mcp/auth_callback" in json.dumps(claude.oauth_details)
     assert "Bearer" not in str(claude.endpoint_url)
-
-    pplx = generate_platform_artifact(
-        get_platform_spec("perplexity-web"), cfg, profile_label="ECB Perplexity"
-    )
-    assert pplx.cli_command is not None
-    assert "perplexity computer connectors create" in pplx.cli_command
-    assert pplx.endpoint_url == "https://mcp-real.example.org/mcp"
 
     muse = generate_platform_artifact(get_platform_spec("meta-muse"), cfg)
     assert muse.config_payload is not None

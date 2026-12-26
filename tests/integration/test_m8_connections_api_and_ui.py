@@ -100,7 +100,7 @@ def test_m8_ui_auth_profile_lifecycle_rotation_and_revocation(
             # 3. Matrix & preview endpoints
             mat = client.get("/api/v1/connections/matrix", headers=h_admin)
             assert mat.status_code == 200
-            assert mat.json()["total_platforms"] >= 8
+            assert mat.json()["total_platforms"] >= 7
             assert mat.json()["status_counts"]["UNSUPPORTED"] == 1
 
             # 4. Unsupported platform & admin-role profile rejected
