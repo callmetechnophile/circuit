@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="plugin/assets/circuit-logo.png" width="112" height="112" alt="CIRCUIT logo" />
+  <img src="https://raw.githubusercontent.com/callmetechnophile/circuit/main/plugin/assets/circuit-logo.png" width="112" height="112" alt="CIRCUIT logo" />
 </p>
 
 <h1 align="center">CIRCUIT</h1>
@@ -14,7 +14,8 @@
   <img src="https://img.shields.io/badge/MCP-53%20tools-6366f1?style=for-the-badge" alt="53 MCP Tools">
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/SurrealDB-2.x-ff00a0?style=for-the-badge" alt="SurrealDB 2.x">
-  <a href="plugin/LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=for-the-badge" alt="MIT License"></a>
+  <a href="https://pypi.org/project/cxrcxxt-mcp/"><img src="https://img.shields.io/pypi/v/cxrcxxt-mcp?style=for-the-badge&color=3775a9&logo=pypi&logoColor=white" alt="PyPI cxrcxxt-mcp"></a>
+  <a href="https://github.com/callmetechnophile/circuit/blob/main/plugin/LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=for-the-badge" alt="MIT License"></a>
 </p>
 
 <p align="center">
