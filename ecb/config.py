@@ -81,6 +81,16 @@ class Settings(BaseSettings):
     tunnel_max_wait_seconds: int = Field(default=30, ge=1, le=120)
     tunnel_max_queue_depth: int = Field(default=1000, ge=1)
 
+    # Multi-Agent Awareness Layer V0.1 (DRAFT spec; Redis loopback-only coordination)
+    redis_enabled: bool = True
+    redis_url: str = "redis://127.0.0.1:6379/0"
+    redis_socket_timeout_seconds: float = Field(default=1.0, gt=0.0, le=10.0)
+    awareness_presence_ttl_seconds: int = Field(default=90, ge=5, le=3600)
+    awareness_lease_ttl_seconds: int = Field(default=60, ge=5, le=3600)
+    awareness_stream_maxlen: int = Field(default=10000, ge=100, le=1_000_000)
+    awareness_max_payload_bytes: int = Field(default=16384, ge=256, le=65536)
+    awareness_event_retention_days: int = Field(default=30, ge=1, le=365)
+
     @property
     def allowed_hosts_list(self) -> list[str]:
         return [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]

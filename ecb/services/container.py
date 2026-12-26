@@ -14,6 +14,7 @@ from adapters.surrealdb import (
     apply_surrealdb_schema,
     make_surreal_uow_factory,
 )
+from ecb.awareness.service import AwarenessService
 from ecb.config import Settings
 from ecb.m8.service import ConnectionService
 from ecb.repositories.interfaces import UnitOfWork
@@ -49,6 +50,7 @@ class ServiceContainer:
     intelligence: IntelligenceService
     connections: ConnectionService
     tunnel: TunnelService
+    awareness: AwarenessService
     server_manager: LocalSurrealManager | None = None
 
     def uow(self) -> UnitOfWork:
@@ -58,6 +60,7 @@ class ServiceContainer:
         return self.surreal_db.health_check()
 
     def close(self) -> None:
+        self.awareness.close()
         self.surreal_db.close()
 
 
@@ -114,5 +117,6 @@ def build_container(
         intelligence=IntelligenceService(uow_factory),
         connections=ConnectionService(settings, active_surreal, auth_service, uow_factory),
         tunnel=TunnelService(settings, active_surreal),
+        awareness=AwarenessService(settings, active_surreal),
         server_manager=manager,
     )

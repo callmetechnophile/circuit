@@ -13,6 +13,7 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from apps.api.awareness_routes import build_awareness_router
 from apps.api.connections_ui import (
     build_connections_router,
     build_local_approve_router,
@@ -721,6 +722,7 @@ def create_app(
     app.include_router(router)
     app.include_router(build_connections_router(_get_caller))
     app.include_router(build_tunnel_router(_get_caller))
+    app.include_router(build_awareness_router(_get_caller))
     app.include_router(
         build_local_approve_router(
             gateway_local_url=oauth_gateway_local_url or "http://127.0.0.1:8050",

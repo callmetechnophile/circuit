@@ -52,6 +52,9 @@ Repository = "https://github.com/callmetechnophile/circuit"
 Issues = "https://github.com/callmetechnophile/circuit/issues"
 
 [project.optional-dependencies]
+awareness = [
+    "redis>=5.0,<7",
+]
 dev = [
     "pytest>=8.2,<9",
     "pytest-asyncio>=0.24,<1",

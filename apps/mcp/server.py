@@ -18,6 +18,12 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
+from ecb.awareness.models import (
+    AgentRegisterInput,
+    AgentStatus,
+    FindingPublishInput,
+    ProgressPublishInput,
+)
 from ecb.backup.conversation_backup import (
     CIRCUIT_BACKUPS_FOLDER,
     backup_conversation_to_gdrive,
@@ -1400,6 +1406,171 @@ def create_mcp_server(
             "backup_conversation",
             _resolve_caller,
             _run,
+            project_id=project_id,
+        )
+
+    # ------------------------------------------------------------------
+    # Multi-Agent Awareness Layer V0.1 tools (7 new tools -> 60 total)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def agent_register(
+        project_id: str,
+        agent_id: str,
+        display_name: str,
+        provider: str = "unknown",
+        model_label: str = "",
+        role: str = "agent",
+        capabilities: list[str] | None = None,
+        session_id: str | None = None,
+        permissions: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Register a project-scoped agent identity (distinct from transport session_id)."""
+        payload = AgentRegisterInput(
+            project_id=project_id,
+            agent_id=agent_id,
+            display_name=display_name,
+            provider=provider,
+            model_label=model_label,
+            role=role,
+            capabilities=capabilities or [],
+            session_id=session_id,
+            permissions=permissions or [],
+            metadata=metadata or {},
+        )
+        return _execute_tool(
+            "agent_register",
+            _resolve_caller,
+            lambda c: container.awareness.register_agent(c, payload),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def agent_heartbeat(
+        project_id: str,
+        agent_id: str,
+        session_id: str | None = None,
+        ttl_seconds: int | None = None,
+    ) -> dict[str, Any]:
+        """Refresh advisory Redis TTL presence without changing durable task status."""
+        return _execute_tool(
+            "agent_heartbeat",
+            _resolve_caller,
+            lambda c: container.awareness.heartbeat_agent(
+                c,
+                project_id=project_id,
+                agent_id=agent_id,
+                session_id=session_id,
+                ttl_seconds=ttl_seconds,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def agent_list(project_id: str) -> dict[str, Any]:
+        """List registered project agents with live/stale presence and durable progress."""
+        return _execute_tool(
+            "agent_list",
+            _resolve_caller,
+            lambda c: {"agents": container.awareness.list_agents(c, project_id)},
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def agent_progress_publish(
+        project_id: str,
+        agent_id: str,
+        status: str,
+        task_id: str | None = None,
+        summary: str = "",
+        current_activity: str = "",
+        blocker: str | None = None,
+        artifacts: list[str] | None = None,
+        correlation_id: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Publish durable self-reported agent status/progress to SurrealDB + Redis Streams."""
+        payload = ProgressPublishInput(
+            project_id=project_id,
+            agent_id=agent_id,
+            status=AgentStatus(status),
+            task_id=task_id,
+            summary=summary,
+            current_activity=current_activity,
+            blocker=blocker,
+            artifacts=artifacts or [],
+            correlation_id=correlation_id,
+            idempotency_key=idempotency_key,
+        )
+        return _execute_tool(
+            "agent_progress_publish",
+            _resolve_caller,
+            lambda c: container.awareness.publish_progress(c, payload),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def agent_finding_publish(
+        project_id: str,
+        agent_id: str,
+        topic: str,
+        summary: str,
+        evidence_refs: list[str] | None = None,
+        confidence: str = "reported",
+        correlation_id: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Publish an append-only attributed finding (conflicting findings remain separate)."""
+        payload = FindingPublishInput(
+            project_id=project_id,
+            agent_id=agent_id,
+            topic=topic,
+            summary=summary,
+            evidence_refs=evidence_refs or [],
+            confidence=confidence,
+            correlation_id=correlation_id,
+            idempotency_key=idempotency_key,
+        )
+        return _execute_tool(
+            "agent_finding_publish",
+            _resolve_caller,
+            lambda c: container.awareness.publish_finding(c, payload),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def awareness_snapshot(
+        project_id: str, findings_limit: int = 20
+    ) -> dict[str, Any]:
+        """Retrieve consolidated snapshot of peers, tasks, progress, findings, blockers & cursor."""
+        return _execute_tool(
+            "awareness_snapshot",
+            _resolve_caller,
+            lambda c: container.awareness.get_snapshot(
+                c, project_id, findings_limit=findings_limit
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def awareness_events_replay(
+        project_id: str,
+        after_cursor: int = 0,
+        limit: int = 100,
+        seen_event_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Replay ordered awareness events from cursor (Redis Streams with SurrealDB fallback)."""
+        return _execute_tool(
+            "awareness_events_replay",
+            _resolve_caller,
+            lambda c: container.awareness.replay_events(
+                c,
+                project_id,
+                after_cursor=after_cursor,
+                limit=limit,
+                seen_event_ids=seen_event_ids,
+            ),
             project_id=project_id,
         )
 
