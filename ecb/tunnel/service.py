@@ -297,14 +297,17 @@ class TunnelService:
         rows = self._db.query_rows(
             f"SELECT * FROM {_SESSIONS} "
             "WHERE project_id = $pid AND client_id = $cid "
-            "AND session_status = 'ACTIVE' AND peer_session_id != NONE "
+            "AND session_status IN ['ACTIVE', 'DISCONNECTED'] AND peer_session_id != NONE "
             "ORDER BY created_at DESC LIMIT 1;",
             {"pid": project_id, "cid": client_id},
         )
         if not rows:
             return None
         sess = self._refresh_session_liveness(TunnelSessionDTO.model_validate(_clean_row(rows[0])))
-        if sess.session_status == SessionStatus.ACTIVE and sess.peer_session_id:
+        if (
+            sess.session_status in (SessionStatus.ACTIVE, SessionStatus.DISCONNECTED)
+            and sess.peer_session_id
+        ):
             return sess
         return None
 

@@ -482,6 +482,17 @@ def test_one_hash_pair_and_join_conversation(
         with pytest.raises(ConflictError):
             svc.tunnel.join_conversation(ide, pair_code=fresh_pair["pair_code"])
 
+        # Even if heartbeat times out (DISCONNECTED), re-pairing MUST still be rejected!
+        stale_web = svc.tunnel.get_session(web, paired["session_id"]).model_copy(
+            update={"last_seen": utc_now() - timedelta(minutes=10)}
+        )
+        svc.tunnel._save_session(stale_web)
+        assert svc.tunnel.get_session(web, paired["session_id"]).session_status == (
+            SessionStatus.DISCONNECTED
+        )
+        with pytest.raises(ConflictError):
+            svc.tunnel.pair_conversation(web, project_id=p.id, conversation_title="Dup Stale")
+
         # Disconnect closes BOTH linked sessions & permanently deletes pair_hash
         disc = svc.tunnel.disconnect_conversation(ide)
         assert disc["disconnected"] is True
