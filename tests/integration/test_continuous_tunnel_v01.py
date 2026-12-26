@@ -411,3 +411,66 @@ def test_message_wait_instant_wakeup_and_rest_sse_endpoints(
             assert len(seqs_sse) == 3 and seqs_sse == sorted(seqs_sse)
     finally:
         svc.close()
+
+
+def test_one_hash_pair_and_join_conversation(
+    surreal_settings: Settings, admin_caller: CallerContext
+) -> None:
+    svc = build_container(surreal_settings)
+    try:
+        p = svc.projects.register(admin_caller, ProjectCreate(slug="pair-p", name="Pair Project"))
+        p2 = svc.projects.register(admin_caller, ProjectCreate(slug="pair-p2", name="Other"))
+        web = _make_agent("chatgpt-web", p.id)
+        ide = _make_agent("antigravity-local", p.id)
+        intruder = _make_agent("intruder-ide", p2.id)
+
+        paired = svc.tunnel.pair_conversation(
+            web, project_id=p.id, conversation_title="Build Circuit Feature"
+        )
+        pair_code = paired["pair_code"]
+        assert pair_code.startswith("cir_")
+
+        # Raw pair_code must NOT be stored plaintext in SurrealDB
+        raw_sess = svc.tunnel.get_session(web, paired["session_id"])
+        assert raw_sess.pair_hash is not None and raw_sess.pair_hash != pair_code
+
+        # Unauthorized project caller cannot join
+        with pytest.raises(AuthorizationError):
+            svc.tunnel.join_conversation(intruder, pair_code=pair_code)
+
+        # Wrong hash rejected
+        with pytest.raises(DomainError):
+            svc.tunnel.join_conversation(ide, pair_code="cir_00000000000000000000")
+
+        # Web sends a message before IDE joins
+        first_msg = svc.tunnel.message_send(
+            web,
+            SendMessageInput(
+                project_id=p.id,
+                session_id=paired["session_id"],
+                recipient_id="antigravity-local",
+                payload={"text": "First message before join"},
+            ),
+        )["message"]
+
+        # IDE joins using ONLY the single pair_code (no project_id, no session_id!)
+        joined = svc.tunnel.join_conversation(ide, pair_code=f'  "{pair_code}"  ')
+        assert joined["connected"] is True
+        assert joined["project_id"] == p.id
+        assert joined["peer_client_id"] == "chatgpt-web"
+        assert joined["peer_session_id"] == paired["session_id"]
+        assert joined["conversation_title"] == "Build Circuit Feature"
+        assert [m["message_id"] for m in joined["pending_messages"]] == [first_msg["message_id"]]
+
+        # Web automatically receives peer_joined system notification
+        web_inbox = svc.tunnel.message_receive(web, project_id=p.id)
+        assert web_inbox["count"] == 1
+        assert web_inbox["messages"][0]["payload"]["event"] == "peer_joined"
+        assert web_inbox["messages"][0]["payload"]["peer_client_id"] == "antigravity-local"
+
+        # Closing paired session blocks subsequent joins
+        svc.tunnel.close_session(web, paired["session_id"])
+        with pytest.raises(ConflictError):
+            svc.tunnel.join_conversation(ide, pair_code=pair_code)
+    finally:
+        svc.close()

@@ -1200,6 +1200,46 @@ def create_mcp_server(
             project_id=project_id,
         )
 
+    @mcp.tool()
+    def pair_conversation(
+        project_id: str,
+        conversation_title: str = "Untitled conversation",
+        client_type: str = "web",
+        transport: str = "streamable-http",
+        ttl_seconds: int | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Generate a single conversation pairing hash (cir_...) stored in SurrealDB."""
+        return _execute_tool(
+            "pair_conversation",
+            _resolve_caller,
+            lambda c: container.tunnel.pair_conversation(
+                c,
+                project_id=project_id,
+                conversation_title=conversation_title,
+                client_type=client_type,
+                transport=transport,
+                ttl_seconds=ttl_seconds,
+                metadata=metadata,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def join_conversation(
+        pair_code: str,
+        client_type: str = "ide",
+        transport: str = "stdio",
+    ) -> dict[str, Any]:
+        """Verify a pairing hash in SurrealDB, auto-link both peers, and fetch pending msgs."""
+        return _execute_tool(
+            "join_conversation",
+            _resolve_caller,
+            lambda c: container.tunnel.join_conversation(
+                c, pair_code=pair_code, client_type=client_type, transport=transport
+            ),
+        )
+
     # ------------------------------------------------------------------
     # Stable Resources (minimal, not duplicating every tool)
     # ------------------------------------------------------------------

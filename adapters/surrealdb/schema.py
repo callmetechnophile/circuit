@@ -211,6 +211,10 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         "DEFINE INDEX IF NOT EXISTS ix_tunnel_sessions_status_expires "
         "ON TABLE tunnel_sessions FIELDS session_status, expires_at;"
     ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_tunnel_sessions_pair_hash "
+        "ON TABLE tunnel_sessions FIELDS pair_hash;"
+    ),
     # 18. tunnel_counters (atomic monotonic sequence counters per project_id)
     "DEFINE TABLE IF NOT EXISTS tunnel_counters SCHEMALESS;",
     # 19. tunnel_messages (durable ordered message queue)

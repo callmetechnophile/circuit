@@ -437,4 +437,4 @@ def test_fastapi_and_36_mcp_tools_over_local_surrealdb(
     assert {"backup_create", "backup_list", "backup_verify_restore", "backup_retention"}.issubset(
         names
     )
-    assert len(names) == 49
+    assert len(names) == 51

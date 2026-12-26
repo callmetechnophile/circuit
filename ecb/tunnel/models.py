@@ -58,6 +58,10 @@ class TunnelSessionDTO(BaseModel):
     last_seen: datetime
     expires_at: datetime
     last_acknowledged_sequence: int = 0
+    pair_hash: str | None = None
+    conversation_title: str | None = None
+    peer_session_id: str | None = None
+    peer_client_id: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
     closed_reason: str | None = None
 

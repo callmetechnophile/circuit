@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import random
 import threading
@@ -20,6 +21,7 @@ from ecb.tunnel.models import (
     AcknowledgeInput,
     CreateSessionInput,
     DeliveryStatus,
+    MessageType,
     SendMessageInput,
     SessionStatus,
     TunnelAckDTO,
@@ -276,6 +278,158 @@ class TunnelService:
             self._refresh_session_liveness(TunnelSessionDTO.model_validate(_clean_row(r)))
             for r in rows
         ]
+
+    # ------------------------------------------------------------------
+    # One-Hash Automatic Conversation Pairing (pair / join)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _hash_pair_code(pair_code: str) -> str:
+        return hashlib.sha256(pair_code.strip().lower().encode("utf-8")).hexdigest()
+
+    def pair_conversation(
+        self,
+        caller: CallerContext,
+        *,
+        project_id: str,
+        conversation_title: str = "Untitled conversation",
+        client_type: str = "web",
+        transport: str = "streamable-http",
+        ttl_seconds: int | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Create a persistent session bound to a single shareable pairing hash (one paste)."""
+        self._require_writer(caller, project_id)
+        now = utc_now()
+        ttl = ttl_seconds or self._settings.tunnel_session_ttl_seconds
+        seed = f"{project_id}|{caller.client_id}|{conversation_title}|{_iso(now)}|{new_uuid()}"
+        digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()
+        pair_code = f"cir_{digest[:20]}"
+        pair_hash = self._hash_pair_code(pair_code)
+        session = TunnelSessionDTO(
+            session_id=new_uuid(),
+            project_id=project_id,
+            client_id=caller.client_id,
+            client_type=client_type,
+            transport=transport,
+            session_status=SessionStatus.ACTIVE,
+            created_at=now,
+            last_seen=now,
+            expires_at=now + timedelta(seconds=ttl),
+            last_acknowledged_sequence=0,
+            pair_hash=pair_hash,
+            conversation_title=conversation_title[:160],
+            metadata=dict(metadata or {}),
+        )
+        self._save_session(session)
+        log_event(
+            _logger,
+            logging.INFO,
+            "tunnel conversation paired",
+            request_id=caller.request_id,
+            project_id=project_id,
+            client_id=caller.client_id,
+            operation="pair_conversation",
+            result="PAIRED",
+        )
+        return {
+            "pair_code": pair_code,
+            "session_id": session.session_id,
+            "project_id": session.project_id,
+            "conversation_title": session.conversation_title,
+            "client_id": session.client_id,
+            "expires_at": _iso(session.expires_at),
+            "next_step": f"Paste '{pair_code}' into Antigravity IDE to auto-connect.",
+        }
+
+    def join_conversation(
+        self,
+        caller: CallerContext,
+        *,
+        pair_code: str,
+        client_type: str = "ide",
+        transport: str = "stdio",
+    ) -> dict[str, Any]:
+        """Verify a pairing hash in SurrealDB, link both sessions, and pull pending messages."""
+        cleaned = pair_code.strip().strip('"').strip("'").lower()
+        if not cleaned.startswith("cir_") or len(cleaned) < 12:
+            raise DomainError("Invalid pairing code format (expected cir_...).", code="VALIDATION")
+        pair_hash = self._hash_pair_code(cleaned)
+        rows = self._db.query_rows(
+            f"SELECT * FROM {_SESSIONS} WHERE pair_hash = $ph ORDER BY created_at ASC LIMIT 1;",
+            {"ph": pair_hash},
+        )
+        if not rows:
+            raise NotFoundError("Pairing code not found or expired.")
+        peer = self._refresh_session_liveness(TunnelSessionDTO.model_validate(_clean_row(rows[0])))
+        self._require_writer(caller, peer.project_id)
+        if peer.session_status in (SessionStatus.CLOSED, SessionStatus.EXPIRED):
+            raise ConflictError(
+                f"Paired session is {peer.session_status.value}; generate a new pairing code."
+            )
+        now = utc_now()
+        ttl = self._settings.tunnel_session_ttl_seconds
+        local_sess = TunnelSessionDTO(
+            session_id=new_uuid(),
+            project_id=peer.project_id,
+            client_id=caller.client_id,
+            client_type=client_type,
+            transport=transport,
+            session_status=SessionStatus.ACTIVE,
+            created_at=now,
+            last_seen=now,
+            expires_at=now + timedelta(seconds=ttl),
+            last_acknowledged_sequence=0,
+            pair_hash=pair_hash,
+            conversation_title=peer.conversation_title,
+            peer_session_id=peer.session_id,
+            peer_client_id=peer.client_id,
+        )
+        self._save_session(local_sess)
+        # Cross-link peer session automatically so either side knows its exact recipient.
+        peer.peer_session_id = local_sess.session_id
+        peer.peer_client_id = caller.client_id
+        peer.last_seen = now
+        self._save_session(peer)
+
+        # Notify web peer automatically via the durable queue (zero manual screenshot needed).
+        self.message_send(
+            caller,
+            SendMessageInput(
+                project_id=peer.project_id,
+                session_id=local_sess.session_id,
+                recipient_id=peer.client_id,
+                message_type=MessageType.SYSTEM,
+                idempotency_key=f"peer-join-{local_sess.session_id}",
+                payload={
+                    "event": "peer_joined",
+                    "peer_client_id": caller.client_id,
+                    "peer_session_id": local_sess.session_id,
+                    "conversation_title": peer.conversation_title,
+                },
+            ),
+        )
+        pending = self.message_receive(caller, project_id=peer.project_id)
+        log_event(
+            _logger,
+            logging.INFO,
+            "tunnel conversation joined",
+            request_id=caller.request_id,
+            project_id=peer.project_id,
+            client_id=caller.client_id,
+            operation="join_conversation",
+            result="CONNECTED",
+        )
+        return {
+            "connected": True,
+            "session_id": local_sess.session_id,
+            "project_id": peer.project_id,
+            "conversation_title": peer.conversation_title,
+            "peer_client_id": peer.client_id,
+            "peer_session_id": peer.session_id,
+            "pending_messages": pending["messages"],
+            "pending_count": pending["count"],
+        }
 
     # ------------------------------------------------------------------
     # Durable Event Queue & Delivery Manager
