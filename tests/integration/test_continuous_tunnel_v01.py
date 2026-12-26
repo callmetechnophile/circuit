@@ -472,5 +472,30 @@ def test_one_hash_pair_and_join_conversation(
         svc.tunnel.close_session(web, paired["session_id"])
         with pytest.raises(ConflictError):
             svc.tunnel.join_conversation(ide, pair_code=pair_code)
+
+        # Reverse direction: IDE generates hash -> Web agent verifies & joins identically!
+        ide_paired = svc.tunnel.pair_conversation(
+            ide,
+            project_id=p.id,
+            conversation_title="IDE-Initiated Session",
+            client_type="ide",
+            transport="stdio",
+        )
+        assert "web agent" in ide_paired["next_step"]
+        web_joined = svc.tunnel.join_conversation(
+            web,
+            pair_code=ide_paired["pair_code"],
+            client_type="web",
+            transport="streamable-http",
+        )
+        assert web_joined["connected"] is True
+        assert web_joined["peer_client_id"] == "antigravity-local"
+        assert web_joined["peer_session_id"] == ide_paired["session_id"]
+        ide_inbox = svc.tunnel.message_receive(ide, project_id=p.id)
+        assert any(
+            m["payload"].get("event") == "peer_joined"
+            and m["payload"].get("peer_client_id") == "chatgpt-web"
+            for m in ide_inbox["messages"]
+        )
     finally:
         svc.close()

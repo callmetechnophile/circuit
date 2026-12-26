@@ -332,6 +332,11 @@ class TunnelService:
             operation="pair_conversation",
             result="PAIRED",
         )
+        peer_hint = (
+            "your web agent (ChatGPT / Claude / Gemini)"
+            if client_type.strip().lower() in ("ide", "local", "desktop")
+            else "your local IDE (Antigravity / Cursor / Claude Code)"
+        )
         return {
             "pair_code": pair_code,
             "session_id": session.session_id,
@@ -339,7 +344,7 @@ class TunnelService:
             "conversation_title": session.conversation_title,
             "client_id": session.client_id,
             "expires_at": _iso(session.expires_at),
-            "next_step": f"Paste '{pair_code}' into Antigravity IDE to auto-connect.",
+            "next_step": f"Paste '{pair_code}' into {peer_hint} to auto-connect.",
         }
 
     def join_conversation(

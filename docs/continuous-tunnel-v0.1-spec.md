@@ -78,6 +78,12 @@ Fields: `session_id`, `project_id`, `client_id`, `client_type`, `transport`, `se
 
 ---
 
+## 4.1 Symmetric One-Hash Conversation Pairing
+
+Either peer (**Web → IDE** or **IDE → Web**) may initiate pairing:
+1. Initiator calls `pair_conversation(project_id, conversation_title, client_type, transport)` → stores SHA-256 `pair_hash` in `tunnel_sessions` (never plaintext) and returns a single `cir_<20 hex>` pairing code.
+2. Responder calls `join_conversation(pair_code, client_type, transport)` → verifies `sha256(pair_code)` against the host session (enforcing project isolation, role checks, and expiry/close checks), cross-links `peer_session_id` / `peer_client_id` on both sessions, emits an automatic `peer_joined` system message to the initiator, and returns any pending messages immediately.
+
 ## 5. Message Envelope & Delivery Semantics
 
 **Delivery Guarantee:** **At-least-once delivery** with **idempotent acknowledgements** and **recipient-side deduplication** (`seen_message_ids` + unique `idempotency_key` on send). **Exactly-once delivery is NOT claimed.**
