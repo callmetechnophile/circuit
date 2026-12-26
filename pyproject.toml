@@ -3,12 +3,32 @@ requires = ["setuptools>=69.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "engineering-context-bridge"
-version = "0.1.0"
+name = "circuit-ai"
+version = "1.0.0"
 description = "CIRCUIT — A tool that connects web agents to local IDEs."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["plugin/LICENSE"]
+authors = [{ name = "callmetechnophile" }]
+keywords = [
+    "circuit",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "ide-bridge",
+    "surrealdb",
+    "streamable-http",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Build Tools",
+]
 dependencies = [
     "pydantic>=2.7,<3",
     "pydantic-settings>=2.3,<3",
@@ -19,6 +39,12 @@ dependencies = [
     "httpx>=0.27,<1",
     "mcp>=1.8,<2",
 ]
+
+[project.scripts]
+circuit-api = "apps.api.main:main"
+circuit-mcp = "apps.mcp.main:main"
+circuit-oauth-gateway = "apps.api.oauth_gateway:main"
+circuit-install = "install.install:main"
 
 [project.urls]
 Homepage = "https://github.com/callmetechnophile/circuit"
@@ -35,7 +61,7 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["ecb*", "adapters*", "apps*", "contracts*"]
+include = ["ecb*", "adapters*", "apps*", "contracts*", "install*"]
 
 [tool.setuptools.package-data]
 "*" = ["*.json"]

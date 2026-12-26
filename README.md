@@ -75,6 +75,14 @@ flowchart LR
 ![Git](https://img.shields.io/badge/Git-2.x-f05032?style=flat-square)
 ![SurrealDB](https://img.shields.io/badge/SurrealDB-2.x%20(local)-ff00a0?style=flat-square)
 
+```bash
+# Install directly from GitHub (CLI: circuit-api, circuit-mcp, circuit-oauth-gateway, circuit-install)
+pip install "git+https://github.com/callmetechnophile/circuit.git@v1.0.0"
+
+# PyPI package (`circuit-ai`) — automated via Trusted Publishing once enabled on pypi.org
+# pip install circuit-ai
+```
+
 ---
 
 ### 🪟 Windows (PowerShell)
