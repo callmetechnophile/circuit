@@ -16,6 +16,7 @@ from adapters.surrealdb import (
 )
 from ecb.awareness.context_window import SharedContextWindowService
 from ecb.awareness.service import AwarenessService
+from ecb.awareness.web_chats import WebChatService
 from ecb.config import Settings
 from ecb.m8.service import ConnectionService
 from ecb.repositories.interfaces import UnitOfWork
@@ -53,6 +54,7 @@ class ServiceContainer:
     tunnel: TunnelService
     awareness: AwarenessService
     shared_context: SharedContextWindowService
+    web_chats: WebChatService
     server_manager: LocalSurrealManager | None = None
 
     def uow(self) -> UnitOfWork:
@@ -104,6 +106,7 @@ def build_container(
     project_service = ProjectService(uow_factory)
 
     auth_service = AuthService(uow_factory)
+    shared_ctx_service = SharedContextWindowService(settings, active_surreal)
     return ServiceContainer(
         settings=settings,
         surreal_db=active_surreal,
@@ -121,6 +124,7 @@ def build_container(
         connections=ConnectionService(settings, active_surreal, auth_service, uow_factory),
         tunnel=TunnelService(settings, active_surreal),
         awareness=AwarenessService(settings, active_surreal),
-        shared_context=SharedContextWindowService(settings, active_surreal),
+        shared_context=shared_ctx_service,
+        web_chats=WebChatService(settings, active_surreal, shared_ctx_service),
         server_manager=manager,
     )

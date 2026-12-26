@@ -28,6 +28,16 @@ class AppendContextTurnBody(BaseModel):
     pinned_updates: dict[str, Any] | None = None
     summary_update: str | None = None
     idempotency_key: str | None = None
+    chat_id: str | None = None
+
+
+class ConnectWebBody(BaseModel):
+    branch: str | None = None
+    title: str = "Shared web session"
+    agent_id: str | None = None
+    provider: str = "web"
+    chat_id: str | None = None
+    new_chat: bool = False
 
 
 class CompactContextBody(BaseModel):
@@ -151,6 +161,7 @@ def build_awareness_router(get_caller_fn: Any) -> APIRouter:
                 pinned_updates=body.pinned_updates,
                 summary_update=body.summary_update,
                 idempotency_key=body.idempotency_key,
+                chat_id=body.chat_id,
             )
         )
 
@@ -188,6 +199,76 @@ def build_awareness_router(get_caller_fn: Any) -> APIRouter:
                 project_id=project_id,
                 new_summary=body.new_summary,
                 keep_last_n=body.keep_last_n,
+            )
+        )
+
+    @router.post("/chats/connect-web")
+    def connect_web_route(
+        project_id: str, body: ConnectWebBody, request: Request
+    ) -> dict[str, Any]:
+        caller: CallerContext = get_caller_fn(request)
+        svc = request.app.state.container
+        proj = svc.projects.get(caller, project_id)
+        repo = proj.repo_url or svc.settings.github_repo
+        return dict(
+            svc.web_chats.connect_web(
+                caller,
+                project_id=project_id,
+                repo=str(repo) if repo else None,
+                branch=body.branch,
+                title=body.title,
+                agent_id=body.agent_id,
+                provider=body.provider,
+                chat_id=body.chat_id,
+                new_chat=body.new_chat,
+            )
+        )
+
+    @router.get("/chats")
+    def list_web_chats_route(
+        project_id: str,
+        request: Request,
+        include_deleted: bool = False,
+    ) -> dict[str, Any]:
+        caller: CallerContext = get_caller_fn(request)
+        svc = request.app.state.container
+        return {
+            "chats": svc.web_chats.list_chats(
+                caller, project_id, include_deleted=include_deleted
+            )
+        }
+
+    @router.get("/chats/{chat_id}")
+    def retrieve_web_chat_route(
+        project_id: str,
+        chat_id: str,
+        request: Request,
+        since_seq: int = Query(default=0, ge=0),
+        max_tokens: int | None = Query(default=None, ge=128, le=32000),
+        refresh_github: bool = False,
+    ) -> dict[str, Any]:
+        caller: CallerContext = get_caller_fn(request)
+        svc = request.app.state.container
+        return dict(
+            svc.web_chats.retrieve_chat(
+                caller,
+                chat_id=chat_id,
+                since_seq=since_seq,
+                max_tokens=max_tokens,
+                refresh_github=refresh_github,
+                expected_project_id=project_id,
+            )
+        )
+
+    @router.delete("/chats/{chat_id}")
+    def delete_web_chat_route(
+        project_id: str, chat_id: str, request: Request
+    ) -> dict[str, Any]:
+        caller: CallerContext = get_caller_fn(request)
+        svc = request.app.state.container
+        return dict(
+            svc.web_chats.delete_chat(
+                caller, chat_id=chat_id, expected_project_id=project_id
             )
         )
 

@@ -41,6 +41,7 @@ ECB_TABLES: tuple[str, ...] = (
     "awareness_findings",
     "shared_context_state",
     "shared_context_turns",
+    "web_chats",
 )
 
 SCHEMA_STATEMENTS: tuple[str, ...] = (
@@ -320,6 +321,20 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     (
         "DEFINE INDEX IF NOT EXISTS uq_shared_ctx_turns_idempotency "
         "ON TABLE shared_context_turns FIELDS project_id, actor_client_id, idempotency_key UNIQUE;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_shared_ctx_turns_chat_seq "
+        "ON TABLE shared_context_turns FIELDS project_id, chat_id, turn_seq;"
+    ),
+    # 28. web_chats (persistent chat_id hash sessions across web agents until explicitly deleted)
+    "DEFINE TABLE IF NOT EXISTS web_chats SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_web_chats_chat_id "
+        "ON TABLE web_chats FIELDS chat_id UNIQUE;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_web_chats_project_status "
+        "ON TABLE web_chats FIELDS project_id, status;"
     ),
 )
 

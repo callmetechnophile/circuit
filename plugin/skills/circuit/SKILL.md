@@ -46,6 +46,10 @@ Local IDEs (Antigravity / Claude Code / Cursor / VS Code via local STDIO MCP)
 6. **Record authorized development evidence:** `implementation_report`, `test_report`, `experiment_publish`, `git_commit_lookup`, `architecture_review`
 7. **Verify connection health & provenance:** `audit_query`, `sync_status`, `conflict_list`, `conflict_resolve`
 8. **One-word pairing & conversation backup:** `CIRCUIT connect` (`pair_conversation`), `CIRCUIT join cir_...` (`join_conversation`), `CIRCUIT disconnect` (`disconnect_conversation`), and `CIRCUIT backup` (`backup_conversation`: first verifies Google Drive is connected, creates folder `CIRCUIT-Backups` if missing, and saves `<YYYYMMDDTHHMMSSZ>_<compressed-chat-name>.json`)
+9. **Persistent web-agent mesh & `chat_id` retrieval:**
+   - `CIRCUIT connect web` (also recognize typo `CIRUIT connect web`) → call `connect_web`: connects the calling web agent to SurrealDB (`127.0.0.1:8010`), Redis hot context window (`127.0.0.1:6379`), and read-only GitHub (`gh` CLI branch HEAD verification), minting/reusing a persistent hash **`chat_<20 hex>`** stored until deleted. Return the `chat_id` and copyable `CIRCUIT retrieve <chat-id>` prompt so other web agents (ChatGPT / Claude / Gemini Web) attach to the exact same state.
+   - `CIRCUIT retrieve <chat-id>` (also recognize `CIRUIT retrieve <chat-id>`) → call `retrieve_chat`: restores that earlier chat from Redis/SurrealDB, attaches the calling agent, and returns `databases`, read-time `github_freshness`, `pinned`, `summary`, token-budgeted delta `turns`, and `token_metrics.savings_basis`.
+   - `CIRCUIT delete <chat-id>` → call `delete_chat`: soft-deletes the chat (`status="DELETED"`) and purges its hot Redis keys. Unlike 5-minute ephemeral `cir_...` pairing codes, `chat_...` hashes never expire until explicitly deleted.
 
 *(Admin-only SurrealDB backup tools — `backup_create`, `backup_list`, `backup_verify_restore`, `backup_retention` — require explicit admin credentials and are denied to non-admin agent tokens.)*
 

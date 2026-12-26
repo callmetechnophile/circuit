@@ -1589,6 +1589,7 @@ def create_mcp_server(
         pinned_updates: dict[str, Any] | None = None,
         summary_update: str | None = None,
         idempotency_key: str | None = None,
+        chat_id: str | None = None,
     ) -> dict[str, Any]:
         """Append a redacted turn to the shared Redis context window (mirrored in SurrealDB)."""
         return _execute_tool(
@@ -1604,6 +1605,7 @@ def create_mcp_server(
                 pinned_updates=pinned_updates,
                 summary_update=summary_update,
                 idempotency_key=idempotency_key,
+                chat_id=chat_id,
             ),
             project_id=project_id,
         )
@@ -1755,6 +1757,86 @@ def create_mcp_server(
                 _resolve_project_repo(c, project_id), state=state, limit=limit
             ),
             project_id=project_id,
+        )
+
+    # ------------------------------------------------------------------
+    # Persistent Web Chat Mesh (`connect web` / `retrieve <chat-id>`) -> 71 total
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def connect_web(
+        project_id: str | None = None,
+        branch: str | None = None,
+        title: str = "Shared web session",
+        agent_id: str | None = None,
+        provider: str = "web",
+        chat_id: str | None = None,
+        new_chat: bool = False,
+    ) -> dict[str, Any]:
+        """TRIGGER: 'CIRCUIT connect web'. Link DB + Redis + GitHub; mint/reuse chat_id."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            target_pid = project_id
+            if not target_pid:
+                active = [p for p in container.projects.list_projects(c) if not p.is_archived]
+                if not active:
+                    raise ToolError("No active CIRCUIT project available for this client.")
+                target_pid = active[0].id
+            repo = _resolve_project_repo(c, target_pid)
+            return container.web_chats.connect_web(
+                c,
+                project_id=target_pid,
+                repo=repo or None,
+                branch=branch,
+                title=title,
+                agent_id=agent_id,
+                provider=provider,
+                chat_id=chat_id,
+                new_chat=new_chat,
+            )
+
+        return _execute_tool(
+            "connect_web",
+            _resolve_caller,
+            _run,
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def retrieve_chat(
+        chat_id: str,
+        since_seq: int = 0,
+        max_tokens: int | None = None,
+        refresh_github: bool = False,
+        agent_id: str | None = None,
+        provider: str = "web",
+        include_pinned: bool | None = None,
+        include_summary: bool | None = None,
+    ) -> dict[str, Any]:
+        """TRIGGER: 'CIRCUIT retrieve <chat-id>'. Restore earlier web chat from Redis/SurrealDB."""
+        return _execute_tool(
+            "retrieve_chat",
+            _resolve_caller,
+            lambda c: container.web_chats.retrieve_chat(
+                c,
+                chat_id=chat_id,
+                since_seq=since_seq,
+                max_tokens=max_tokens,
+                refresh_github=refresh_github,
+                agent_id=agent_id,
+                provider=provider,
+                include_pinned=include_pinned,
+                include_summary=include_summary,
+            ),
+        )
+
+    @mcp.tool()
+    def delete_chat(chat_id: str) -> dict[str, Any]:
+        """TRIGGER: 'CIRCUIT delete <chat-id>'. Soft-delete persistent chat_id and purge Redis."""
+        return _execute_tool(
+            "delete_chat",
+            _resolve_caller,
+            lambda c: container.web_chats.delete_chat(c, chat_id=chat_id),
         )
 
     # ------------------------------------------------------------------

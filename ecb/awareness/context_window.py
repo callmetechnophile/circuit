@@ -284,6 +284,7 @@ class SharedContextWindowService:
         pinned_updates: dict[str, Any] | None = None,
         summary_update: str | None = None,
         idempotency_key: str | None = None,
+        chat_id: str | None = None,
     ) -> dict[str, Any]:
         """Append a redacted turn durably in SurrealDB and update the hot Redis context window."""
         self._require_writer(caller, project_id)
@@ -326,6 +327,8 @@ class SharedContextWindowService:
             "idempotency_key": idem,
             "created_at": _iso(now),
         }
+        if chat_id is not None:
+            turn["chat_id"] = chat_id.strip()[:64]
         self._db.query_checked(
             f"CREATE type::thing('{_TURNS}', $tid) CONTENT $data;",
             {"tid": turn["turn_id"], "data": turn},
