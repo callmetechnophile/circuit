@@ -37,6 +37,73 @@ def estimate_tokens(value: Any) -> int:
     return max(1, (len(raw) + 3) // 4) if raw else 0
 
 
+def _compute_github_freshness(
+    pinned: dict[str, Any] | None, *, max_age_seconds: int, now_utc: datetime | None = None
+) -> dict[str, Any]:
+    """Evaluate pinned GitHub snapshot freshness at READ time (always returned on delta reads)."""
+    gh = (pinned or {}).get("github_state") if isinstance(pinned, dict) else None
+    if not isinstance(gh, dict):
+        return {
+            "status": "missing",
+            "branch": None,
+            "head_sha": None,
+            "head_status": "unknown",
+            "fetched_at": None,
+            "age_seconds": None,
+            "max_age_seconds": max_age_seconds,
+            "warning": "No GitHub snapshot pinned yet; call github_status(sync_to_window=true).",
+        }
+    fetched_raw = gh.get("fetched_at")
+    head_sha = gh.get("head_sha")
+    head_status = str(gh.get("head_status") or ("verified" if head_sha else "unknown"))
+    branch = gh.get("branch") or (pinned or {}).get("branch")
+    age_seconds: float | None = None
+    if isinstance(fetched_raw, str) and fetched_raw.strip():
+        try:
+            parsed = datetime.fromisoformat(fetched_raw.replace("Z", "+00:00"))
+            ref_now = (now_utc or utc_now()).astimezone(UTC)
+            age_seconds = round(max(0.0, (ref_now - parsed.astimezone(UTC)).total_seconds()), 1)
+        except ValueError:
+            age_seconds = None
+
+    if head_status != "verified" or not head_sha:
+        return {
+            "status": "head_unknown",
+            "branch": branch,
+            "head_sha": None,
+            "head_status": "unknown",
+            "fetched_at": fetched_raw,
+            "age_seconds": age_seconds,
+            "max_age_seconds": max_age_seconds,
+            "warning": gh.get("head_error")
+            or "Branch HEAD lookup failed or missing; do not assume prior SHA is current.",
+        }
+    if age_seconds is None or age_seconds > max_age_seconds:
+        return {
+            "status": "stale",
+            "branch": branch,
+            "head_sha": head_sha,
+            "head_status": "verified",
+            "fetched_at": fetched_raw,
+            "age_seconds": age_seconds,
+            "max_age_seconds": max_age_seconds,
+            "warning": (
+                f"GitHub snapshot age ({age_seconds}s) exceeds max_age_seconds "
+                f"({max_age_seconds}s) or lacks fetched_at; re-run github_status."
+            ),
+        }
+    return {
+        "status": "fresh",
+        "branch": branch,
+        "head_sha": head_sha,
+        "head_status": "verified",
+        "fetched_at": fetched_raw,
+        "age_seconds": age_seconds,
+        "max_age_seconds": max_age_seconds,
+        "warning": None,
+    }
+
+
 def _clean_row(row: dict[str, Any]) -> dict[str, Any]:
     out = dict(row)
     out.pop("id", None)
@@ -412,15 +479,25 @@ class SharedContextWindowService:
             full_est = used_tokens
         saved = max(0, full_est - used_tokens)
         pct = round((saved / full_est) * 100.0, 1) if full_est > 0 else 0.0
+        latest_cursor = int(state_meta.get("latest_seq", 0))
+        empty_delta = after > 0 and len(selected) == 0
+        cursor_ahead = after > latest_cursor
+        github_freshness = _compute_github_freshness(
+            state_meta.get("pinned"),
+            max_age_seconds=self._settings.github_freshness_max_age_seconds,
+        )
 
         return {
             "project_id": project_id,
             "source": source,
             "mode": "delta" if after > 0 else "full_window",
-            "cursor": int(state_meta.get("latest_seq", 0)),
+            "cursor": latest_cursor,
+            "empty_delta": empty_delta,
+            "cursor_ahead": cursor_ahead,
             "pinned_version": pin_ver,
             "summary_version": sum_ver,
             "compacted_up_to_seq": int(state_meta.get("compacted_up_to_seq", 0)),
+            "github_freshness": github_freshness,
             "pinned": pinned_out,
             "summary": summary_out,
             "turns": selected,
@@ -431,6 +508,9 @@ class SharedContextWindowService:
                 "returned_tokens_est": used_tokens,
                 "tokens_saved_est": saved,
                 "savings_pct": pct,
+                "savings_basis": (
+                    "delta_assumes_caller_holds_prior_state" if after > 0 else "full_window"
+                ),
             },
         }
 

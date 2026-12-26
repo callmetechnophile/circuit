@@ -247,3 +247,78 @@ def test_shared_context_rest_endpoints_and_isolation(
             assert r_denied.status_code == 403
     finally:
         svc.close()
+
+
+def test_github_freshness_on_delta_reads_head_unknown_and_empty_delta(
+    surreal_settings: Settings, admin_caller: CallerContext
+) -> None:
+    cfg = surreal_settings.model_copy(
+        update={"redis_enabled": _redis_up(), "github_freshness_max_age_seconds": 60}
+    )
+    svc = build_container(cfg)
+    try:
+        p = svc.projects.register(admin_caller, ProjectCreate(slug="scw-fr", name="Freshness"))
+        a = _agent("chatgpt-web", p.id)
+
+        # Missing snapshot reported on read
+        w0 = svc.shared_context.get_window(a, p.id, since_seq=0)
+        assert w0["github_freshness"]["status"] == "missing"
+
+        # Stale fetched_at MUST be surfaced even on DELTA reads where pinned is None!
+        svc.shared_context.append_turn(
+            a,
+            project_id=p.id,
+            agent_id="github-cli",
+            provider="github",
+            role="system",
+            content="old sync",
+            pinned_updates={
+                "github_state": {
+                    "branch": "main",
+                    "head_sha": "1111111",
+                    "head_status": "verified",
+                    "fetched_at": "2020-01-01T00:00:00Z",
+                }
+            },
+        )
+        d_stale = svc.shared_context.get_window(a, p.id, since_seq=1)
+        assert d_stale["pinned"] is None
+        assert d_stale["github_freshness"]["status"] == "stale"
+        assert d_stale["github_freshness"]["warning"] is not None
+        assert d_stale["empty_delta"] is True
+        assert d_stale["cursor_ahead"] is False
+        assert d_stale["token_metrics"]["savings_basis"] == (
+            "delta_assumes_caller_holds_prior_state"
+        )
+
+        # Future cursor sets cursor_ahead=True
+        d_ahead = svc.shared_context.get_window(a, p.id, since_seq=99)
+        assert d_ahead["empty_delta"] is True
+        assert d_ahead["cursor_ahead"] is True
+
+        # Failed/deleted branch lookup clears head_sha -> status=head_unknown on delta reads
+        svc.shared_context.append_turn(
+            a,
+            project_id=p.id,
+            agent_id="github-cli",
+            provider="github",
+            role="system",
+            content="branch gone",
+            pinned_updates={
+                "head_sha": None,
+                "github_state": {
+                    "branch": "deleted-br",
+                    "head_sha": None,
+                    "head_status": "unknown",
+                    "head_error": "Branch not found (404)",
+                    "fetched_at": "2026-12-26T20:00:00Z",
+                },
+            },
+        )
+        d_unk = svc.shared_context.get_window(a, p.id, since_seq=2)
+        assert d_unk["pinned"] is None
+        assert d_unk["github_freshness"]["status"] == "head_unknown"
+        assert d_unk["github_freshness"]["head_sha"] is None
+        assert "404" in d_unk["github_freshness"]["warning"]
+    finally:
+        svc.close()

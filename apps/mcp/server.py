@@ -1667,14 +1667,24 @@ def create_mcp_server(
 
     @mcp.tool()
     def github_status(
-        project_id: str, sync_to_window: bool = True, run_limit: int = 5
+        project_id: str,
+        branch: str | None = None,
+        sync_to_window: bool = True,
+        run_limit: int = 5,
     ) -> dict[str, Any]:
-        """Read live GitHub repo/PR/CI facts via `gh` and optionally sync to Redis window."""
+        """Verify live branch HEAD via ref lookup + PR/CI facts and sync to Redis window."""
 
         def _run(c: CallerContext) -> dict[str, Any]:
             repo = _resolve_project_repo(c, project_id)
-            st = _gh_cli.repo_status(repo, run_limit=run_limit)
-            if sync_to_window and st.get("available"):
+            st = _gh_cli.repo_status(repo, branch=branch, run_limit=run_limit)
+            if sync_to_window:
+                # Always write branch/head_sha/head_status/fetched_at together (even if unknown!)
+                # so stale prior SHAs are never silently preserved on failed/deleted branches.
+                pinned_update: dict[str, Any] = {
+                    "github_state": st,
+                    "head_sha": st.get("head_sha"),
+                    "branch": st.get("branch"),
+                }
                 container.shared_context.append_turn(
                     c,
                     project_id=project_id,
@@ -1682,10 +1692,12 @@ def create_mcp_server(
                     provider="github",
                     role="system",
                     content=(
-                        f"GitHub sync: {st['repo']} default={st['default_branch']} "
-                        f"open_prs={st['open_pr_count']} runs={len(st['recent_runs'])}"
+                        f"GitHub sync: {st.get('repo')} branch={st.get('branch')} "
+                        f"head={st.get('head_sha') or 'UNKNOWN'} "
+                        f"head_status={st.get('head_status')} "
+                        f"open_prs={st.get('open_pr_count')} runs={len(st.get('recent_runs', []))}"
                     ),
-                    pinned_updates={"github_state": st},
+                    pinned_updates=pinned_update,
                 )
             return st
 

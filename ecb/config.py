@@ -93,6 +93,7 @@ class Settings(BaseSettings):
     awareness_context_max_tokens: int = Field(default=1500, ge=128, le=32000)
     awareness_context_keep_last_n: int = Field(default=12, ge=1, le=200)
     awareness_context_max_summary_chars: int = Field(default=4000, ge=256, le=32000)
+    github_freshness_max_age_seconds: int = Field(default=300, ge=10, le=86400)
 
     @property
     def allowed_hosts_list(self) -> list[str]:

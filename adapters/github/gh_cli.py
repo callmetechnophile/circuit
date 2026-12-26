@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -82,8 +83,35 @@ class GitHubCliAdapter:
         err = str(redact_secrets(proc.stderr or ""))
         return proc.returncode == 0, out, err.strip()[:400]
 
-    def repo_status(self, repo: str, *, run_limit: int = 5) -> dict[str, Any]:
+    def branch_head(self, repo: str, branch: str) -> dict[str, Any]:
+        """Look up the authoritative live branch HEAD SHA via `gh api` (not workflow runs)."""
         slug = parse_and_validate_repo(repo)
+        cleaned = branch.strip()
+        if not _BRANCH_RE.match(cleaned):
+            raise ValidationDomainError(f"Invalid branch name '{branch}'.")
+        ok, out, err = self._exec(
+            ["api", f"repos/{slug}/branches/{cleaned}", "--jq", ".commit.sha"]
+        )
+        sha = out.strip()
+        if not ok or not sha or not re.match(r"^[0-9a-fA-F]{7,40}$", sha):
+            return {
+                "branch": cleaned,
+                "head_sha": None,
+                "head_status": "unknown",
+                "head_error": err or "branch ref lookup failed",
+            }
+        return {
+            "branch": cleaned,
+            "head_sha": sha,
+            "head_status": "verified",
+            "head_error": None,
+        }
+
+    def repo_status(
+        self, repo: str, *, branch: str | None = None, run_limit: int = 5
+    ) -> dict[str, Any]:
+        slug = parse_and_validate_repo(repo)
+        fetched_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         ok_r, out_r, err_r = self._exec(
             [
                 "repo",
@@ -94,16 +122,32 @@ class GitHubCliAdapter:
             ]
         )
         if not ok_r:
-            return {"available": False, "repo": slug, "reason": err_r or "gh repo view failed"}
+            return {
+                "available": False,
+                "repo": slug,
+                "branch": branch,
+                "head_sha": None,
+                "head_status": "unknown",
+                "head_error": err_r or "gh repo view failed",
+                "fetched_at": fetched_at,
+                "reason": err_r or "gh repo view failed",
+            }
         info = json.loads(out_r)
         default_branch = (info.get("defaultBranchRef") or {}).get("name", "main")
+        target_branch = (branch or default_branch).strip()
 
-        runs_res = self.ci_runs(slug, limit=run_limit)
+        ref = self.branch_head(slug, target_branch)
+        runs_res = self.ci_runs(slug, branch=branch, limit=run_limit)
         prs_res = self.prs(slug, state="open", limit=10)
         return {
             "available": True,
             "repo": info.get("nameWithOwner", slug),
             "default_branch": default_branch,
+            "branch": ref["branch"],
+            "head_sha": ref["head_sha"],
+            "head_status": ref["head_status"],
+            "head_error": ref["head_error"],
+            "fetched_at": fetched_at,
             "visibility": info.get("visibility"),
             "pushed_at": info.get("pushedAt"),
             "url": info.get("url"),

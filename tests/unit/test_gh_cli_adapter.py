@@ -65,6 +65,12 @@ def test_gh_adapter_allowlist_redaction_and_truncation() -> None:
                 ),
                 stderr="",
             )
+        if args[1:3] == ["api", "repos/callmetechnophile/circuit/branches/main"]:
+            return subprocess.CompletedProcess(
+                args, 0, stdout="deadbeef1234567890abcdef1234567890abcdef\n", stderr=""
+            )
+        if args[1:3] == ["api", "repos/callmetechnophile/circuit/branches/deleted-br"]:
+            return subprocess.CompletedProcess(args, 1, stdout="", stderr="Branch not found (404)")
         if args[1:3] == ["pr", "list"]:
             return subprocess.CompletedProcess(args, 0, stdout="[]", stderr="")
         if args[1:3] == ["run", "view"]:
@@ -82,8 +88,19 @@ def test_gh_adapter_allowlist_redaction_and_truncation() -> None:
     st = gh.repo_status("callmetechnophile/circuit")
     assert st["available"] is True
     assert st["default_branch"] == "main"
+    assert st["branch"] == "main"
+    # Authoritative branch ref SHA is independent from lagging workflow-run SHA (abcdef1)
+    assert st["head_sha"] == "deadbeef1234567890abcdef1234567890abcdef"
+    assert st["head_status"] == "verified"
+    assert st["fetched_at"] is not None
     assert st["open_pr_count"] == 0
     assert st["recent_runs"][0]["sha"] == "abcdef1"
+
+    # Deleted / failing branch ref marks head_sha UNKNOWN (never returns stale SHA)
+    st_gone = gh.repo_status("callmetechnophile/circuit", branch="deleted-br")
+    assert st_gone["head_sha"] is None
+    assert st_gone["head_status"] == "unknown"
+    assert st_gone["head_error"] is not None
 
     logs = gh.ci_logs("callmetechnophile/circuit", 123, max_chars=150)
     assert logs["available"] is True
