@@ -169,10 +169,17 @@ def create_mcp_server(
             )
         ],
         instructions=(
-            "CIRCUIT (formerly ECB / Engineering Context Bridge) connects web agents to local "
-            "IDEs and provides project-scoped specifications, decisions, versioned context "
-            "records, handoffs, implementation/test reports, and audit history. "
-            "Always identify the target project explicitly via project_list/project_get. "
+            "CIRCUIT connects web agents to local IDEs and provides project-scoped specifications, "
+            "decisions, versioned context records, handoffs, implementation/test reports, and "
+            "audit history. "
+            "ONE-WORD CONNECT PROTOCOL: "
+            "(1) When the user writes 'CIRCUIT connect' (or 'connect'), immediately call "
+            "pair_conversation (if no project_id is given, call project_list first and use the "
+            "active project automatically) and reply with ONLY the returned `paste_prompt` "
+            "('CIRCUIT join cir_...') inside a copyable code block. "
+            "(2) When the user writes 'CIRCUIT join cir_...' (or pastes a bare 'cir_...' code), "
+            "immediately call join_conversation(pair_code=...) and confirm the linked peer, "
+            "conversation title, and any pending messages. "
             "Frozen decisions and specifications are immutable and require explicit supersession. "
             "Cloud database sync is retired; local persistent SurrealDB is the sole authority."
         ),
@@ -1202,26 +1209,36 @@ def create_mcp_server(
 
     @mcp.tool()
     def pair_conversation(
-        project_id: str,
+        project_id: str | None = None,
         conversation_title: str = "Untitled conversation",
         client_type: str = "web",
         transport: str = "streamable-http",
         ttl_seconds: int | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Generate a single conversation pairing hash (cir_...) stored in SurrealDB."""
-        return _execute_tool(
-            "pair_conversation",
-            _resolve_caller,
-            lambda c: container.tunnel.pair_conversation(
+        """TRIGGER: 'CIRCUIT connect'. Generates a cir_... hash + copyable 'CIRCUIT join' prompt."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            target_pid = project_id
+            if not target_pid:
+                active = [p for p in container.projects.list_projects(c) if not p.is_archived]
+                if not active:
+                    raise ToolError("No active CIRCUIT project available for this client.")
+                target_pid = active[0].id
+            return container.tunnel.pair_conversation(
                 c,
-                project_id=project_id,
+                project_id=target_pid,
                 conversation_title=conversation_title,
                 client_type=client_type,
                 transport=transport,
                 ttl_seconds=ttl_seconds,
                 metadata=metadata,
-            ),
+            )
+
+        return _execute_tool(
+            "pair_conversation",
+            _resolve_caller,
+            _run,
             project_id=project_id,
         )
 
@@ -1231,7 +1248,7 @@ def create_mcp_server(
         client_type: str = "ide",
         transport: str = "stdio",
     ) -> dict[str, Any]:
-        """Verify a pairing hash in SurrealDB, auto-link both peers, and fetch pending msgs."""
+        """TRIGGER: 'CIRCUIT join cir_...' or bare 'cir_...'. Auto-links both peers via DB hash."""
         return _execute_tool(
             "join_conversation",
             _resolve_caller,

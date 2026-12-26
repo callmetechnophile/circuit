@@ -429,6 +429,7 @@ def test_one_hash_pair_and_join_conversation(
         )
         pair_code = paired["pair_code"]
         assert pair_code.startswith("cir_")
+        assert paired["paste_prompt"] == f"CIRCUIT join {pair_code}"
 
         # Raw pair_code must NOT be stored plaintext in SurrealDB
         raw_sess = svc.tunnel.get_session(web, paired["session_id"])

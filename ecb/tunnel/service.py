@@ -339,12 +339,13 @@ class TunnelService:
         )
         return {
             "pair_code": pair_code,
+            "paste_prompt": f"CIRCUIT join {pair_code}",
             "session_id": session.session_id,
             "project_id": session.project_id,
             "conversation_title": session.conversation_title,
             "client_id": session.client_id,
             "expires_at": _iso(session.expires_at),
-            "next_step": f"Paste '{pair_code}' into {peer_hint} to auto-connect.",
+            "next_step": f"Paste 'CIRCUIT join {pair_code}' into {peer_hint} to auto-connect.",
         }
 
     def join_conversation(
