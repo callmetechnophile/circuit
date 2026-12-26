@@ -1,5 +1,6 @@
 """Multi-Agent Awareness Layer V0.1 (DRAFT spec): SurrealDB source of truth + Redis coord."""
 
+from ecb.awareness.context_window import SharedContextWindowService, estimate_tokens
 from ecb.awareness.models import (
     AgentIdentityDTO,
     AgentProgressDTO,
@@ -27,5 +28,7 @@ __all__ = [
     "FindingPublishInput",
     "ProgressPublishInput",
     "RedisCoordinator",
+    "SharedContextWindowService",
+    "estimate_tokens",
     "redact_secrets",
 ]

@@ -20,6 +20,21 @@ class HeartbeatAgentBody(BaseModel):
     ttl_seconds: int | None = None
 
 
+class AppendContextTurnBody(BaseModel):
+    agent_id: str
+    role: str = "assistant"
+    content: str
+    provider: str = "unknown"
+    pinned_updates: dict[str, Any] | None = None
+    summary_update: str | None = None
+    idempotency_key: str | None = None
+
+
+class CompactContextBody(BaseModel):
+    new_summary: str
+    keep_last_n: int | None = None
+
+
 def build_awareness_router(get_caller_fn: Any) -> APIRouter:
     """Create `/api/v1/projects/{project_id}/awareness/*` routes (internal, not on OAuth GW)."""
     router = APIRouter(
@@ -118,5 +133,62 @@ def build_awareness_router(get_caller_fn: Any) -> APIRouter:
         caller: CallerContext = get_caller_fn(request)
         svc = request.app.state.container
         return dict(svc.awareness.health(caller, project_id))
+
+    @router.post("/context-window/turns", status_code=201)
+    def append_context_turn(
+        project_id: str, body: AppendContextTurnBody, request: Request
+    ) -> dict[str, Any]:
+        caller: CallerContext = get_caller_fn(request)
+        svc = request.app.state.container
+        return dict(
+            svc.shared_context.append_turn(
+                caller,
+                project_id=project_id,
+                agent_id=body.agent_id,
+                role=body.role,
+                content=body.content,
+                provider=body.provider,
+                pinned_updates=body.pinned_updates,
+                summary_update=body.summary_update,
+                idempotency_key=body.idempotency_key,
+            )
+        )
+
+    @router.get("/context-window")
+    def get_context_window(
+        project_id: str,
+        request: Request,
+        since_seq: int = Query(default=0, ge=0),
+        max_tokens: int | None = Query(default=None, ge=128, le=32000),
+        include_pinned: bool | None = None,
+        include_summary: bool | None = None,
+    ) -> dict[str, Any]:
+        caller: CallerContext = get_caller_fn(request)
+        svc = request.app.state.container
+        return dict(
+            svc.shared_context.get_window(
+                caller,
+                project_id,
+                since_seq=since_seq,
+                max_tokens=max_tokens,
+                include_pinned=include_pinned,
+                include_summary=include_summary,
+            )
+        )
+
+    @router.post("/context-window/compact")
+    def compact_context_window(
+        project_id: str, body: CompactContextBody, request: Request
+    ) -> dict[str, Any]:
+        caller: CallerContext = get_caller_fn(request)
+        svc = request.app.state.container
+        return dict(
+            svc.shared_context.compact(
+                caller,
+                project_id=project_id,
+                new_summary=body.new_summary,
+                keep_last_n=body.keep_last_n,
+            )
+        )
 
     return router

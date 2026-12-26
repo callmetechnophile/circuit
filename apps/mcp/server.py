@@ -1575,6 +1575,85 @@ def create_mcp_server(
         )
 
     # ------------------------------------------------------------------
+    # Shared Live Context Window in Redis (3 new tools -> 63 total)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def context_window_append(
+        project_id: str,
+        agent_id: str,
+        content: str,
+        role: str = "assistant",
+        provider: str = "unknown",
+        pinned_updates: dict[str, Any] | None = None,
+        summary_update: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Append a redacted turn to the shared Redis context window (mirrored in SurrealDB)."""
+        return _execute_tool(
+            "context_window_append",
+            _resolve_caller,
+            lambda c: container.shared_context.append_turn(
+                c,
+                project_id=project_id,
+                agent_id=agent_id,
+                role=role,
+                content=content,
+                provider=provider,
+                pinned_updates=pinned_updates,
+                summary_update=summary_update,
+                idempotency_key=idempotency_key,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def context_window_get(
+        project_id: str,
+        since_seq: int = 0,
+        max_tokens: int | None = None,
+        include_pinned: bool | None = None,
+        include_summary: bool | None = None,
+        known_pinned_version: int | None = None,
+        known_summary_version: int | None = None,
+    ) -> dict[str, Any]:
+        """Read token-budgeted shared Redis context (delta-only when since_seq > 0)."""
+        return _execute_tool(
+            "context_window_get",
+            _resolve_caller,
+            lambda c: container.shared_context.get_window(
+                c,
+                project_id,
+                since_seq=since_seq,
+                max_tokens=max_tokens,
+                include_pinned=include_pinned,
+                include_summary=include_summary,
+                known_pinned_version=known_pinned_version,
+                known_summary_version=known_summary_version,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def context_window_compact(
+        project_id: str,
+        new_summary: str,
+        keep_last_n: int | None = None,
+    ) -> dict[str, Any]:
+        """Compact older turns into the rolling summary and trim the hot Redis window."""
+        return _execute_tool(
+            "context_window_compact",
+            _resolve_caller,
+            lambda c: container.shared_context.compact(
+                c,
+                project_id=project_id,
+                new_summary=new_summary,
+                keep_last_n=keep_last_n,
+            ),
+            project_id=project_id,
+        )
+
+    # ------------------------------------------------------------------
     # Stable Resources (minimal, not duplicating every tool)
     # ------------------------------------------------------------------
 

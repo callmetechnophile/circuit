@@ -53,3 +53,11 @@ Mounted under `/api/v1/projects/{project_id}/awareness/*`:
 - **Stale presence TTL:** Missing heartbeat marks `presence_status: "stale"` — **never** mutates durable `agent_progress.status` or implies task failure/completion.
 - **Conflicting findings:** Stored as separate append-only records in `awareness_findings` with author attribution and timestamps.
 - **Security:** Project isolation & RBAC enforced on every read/write; `READER` denied mutations; credential patterns (`sk-`, `gh*_`, `ecb_key_`, `Bearer ...`, private keys) redacted prior to persistence or Redis broadcast. Redis is never exposed through the OAuth gateway.
+
+## Shared Live Context Window (`context_window_*`, 63 Tools Total)
+
+Lets **ChatGPT Web**, **Claude Web**, **Gemini Web**, and **Antigravity IDE** switch mid-task without re-pasting full chat history:
+- **Redis hot keys (loopback-only):** `circuit:ctx:<pid>:pinned`, `circuit:ctx:<pid>:summary`, `circuit:ctx:<pid>:turns` (trimmed Stream), `circuit:ctx:<pid>:wakeup` (Pub/Sub signal).
+- **SurrealDB durable mirror:** `shared_context_state`, `shared_context_turns` (auto-rebuilds Redis transparently if wiped or restarted).
+- **MCP tools:** `context_window_append`, `context_window_get` (`since_seq=0` for initial switch; `since_seq=<cursor>` for delta-only reads omitting unchanged pinned/summary), `context_window_compact`.
+- **Internal REST routes:** `POST /context-window/turns`, `GET /context-window`, `POST /context-window/compact`.

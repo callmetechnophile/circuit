@@ -90,6 +90,9 @@ class Settings(BaseSettings):
     awareness_stream_maxlen: int = Field(default=10000, ge=100, le=1_000_000)
     awareness_max_payload_bytes: int = Field(default=16384, ge=256, le=65536)
     awareness_event_retention_days: int = Field(default=30, ge=1, le=365)
+    awareness_context_max_tokens: int = Field(default=1500, ge=128, le=32000)
+    awareness_context_keep_last_n: int = Field(default=12, ge=1, le=200)
+    awareness_context_max_summary_chars: int = Field(default=4000, ge=256, le=32000)
 
     @property
     def allowed_hosts_list(self) -> list[str]:

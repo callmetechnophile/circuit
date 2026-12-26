@@ -39,6 +39,8 @@ ECB_TABLES: tuple[str, ...] = (
     "agent_progress",
     "awareness_events",
     "awareness_findings",
+    "shared_context_state",
+    "shared_context_turns",
 )
 
 SCHEMA_STATEMENTS: tuple[str, ...] = (
@@ -302,6 +304,22 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     (
         "DEFINE INDEX IF NOT EXISTS ix_awareness_findings_project_created "
         "ON TABLE awareness_findings FIELDS project_id, created_at;"
+    ),
+    # 26. shared_context_state (durable mirror of Redis pinned state + rolling summary)
+    "DEFINE TABLE IF NOT EXISTS shared_context_state SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_shared_ctx_state_project "
+        "ON TABLE shared_context_state FIELDS project_id UNIQUE;"
+    ),
+    # 27. shared_context_turns (append-only durable archive for hot Redis ring rebuild)
+    "DEFINE TABLE IF NOT EXISTS shared_context_turns SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_shared_ctx_turns_project_seq "
+        "ON TABLE shared_context_turns FIELDS project_id, turn_seq UNIQUE;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_shared_ctx_turns_idempotency "
+        "ON TABLE shared_context_turns FIELDS project_id, actor_client_id, idempotency_key UNIQUE;"
     ),
 )
 
