@@ -37,7 +37,7 @@ $env:ECB_MCP_STATELESS_HTTP = "true"
 - Remote MCP endpoint: `POST/GET /mcp` (requires valid, non-revoked per-client Bearer key or `X-API-Key`; DNS rebinding protection enabled)
 - **Tunnel forwarding:** See [`deployment/tunnel/README.md`](../deployment/tunnel/README.md) and `scripts/ecb_tunnel.py`.
 
-## MCP Tool Inventory (52 Tools)
+## MCP Tool Inventory (53 Tools)
 
 - **Projects (4):** `project_list`, `project_register`, `project_get`, `project_update`
 - **Workspaces (3):** `workspace_register`, `workspace_list`, `workspace_resolve`
@@ -47,6 +47,7 @@ $env:ECB_MCP_STATELESS_HTTP = "true"
 - **Audit (1):** `audit_query`
 - **Historical Provenance & Conflicts (3):** `sync_status` (local provenance only; cloud sync retired), `conflict_list`, `conflict_resolve`
 - **Encrypted Backups (4, admin-only):** `backup_create`, `backup_list`, `backup_verify_restore`, `backup_retention`
+- **Conversation Backup (1):** `backup_conversation` (checks Google Drive connectivity, creates `CIRCUIT-Backups` folder if missing, saves `<YYYYMMDDTHHMMSSZ>_<compressed-chat-name>.json`)
 - **Coordination & Intelligence (8):** `handoff_create`, `handoff_get`, `handoff_status`, `implementation_report`, `test_report`, `experiment_publish`, `git_commit_lookup`, `architecture_review`
 - **Continuous Bidirectional Tunnel V0.1 (15):** `create_session`, `get_session`, `heartbeat`, `resume_session`, `close_session`, `list_sessions`, `message_send`, `message_receive`, `message_wait`, `message_acknowledge`, `message_status`, `message_resume`, `pair_conversation`, `join_conversation`, `disconnect_conversation`
 - **Retired (not exposed):** `sync_trigger`

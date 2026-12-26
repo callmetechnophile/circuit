@@ -73,3 +73,13 @@ Unattended background scheduling is **not** automatically installed. On Windows,
 - Always pass an explicit **file path** to `surreal export` / `surreal import` (never stdout `-`), because `podman exec` merges ANSI `INFO` log lines that corrupt `.surql` syntax. `LocalSurrealManager` enforces this automatically.
 - SurrealDB `2.7.0` container image is distroless (`no rm` binary); `LocalSurrealManager` reuses `/data/_ecb_export.surql` and `/data/_ecb_import.surql` safely inside the container volume.
 - Unverified/interrupted uploads never write a `.manifest.json` commit marker, so `list_backups()` ignores incomplete uploads and keeps the previous known-good backup intact.
+
+## Conversation Backup (`CIRCUIT backup`)
+
+Typing **`CIRCUIT backup`** on either side (local IDE or web agent) saves the active conversation metadata and ordered tunnel/transcript messages as JSON to Google Drive:
+
+1. **Connectivity check first:** Verify Google Drive is connected (`gdrive readonly quota --json` on Antigravity, or the web client's own Google Drive connector on ChatGPT/Claude). If disconnected, stop and ask the user to connect Google Drive — never claim success.
+2. **Ensure folder exists:** Locate or create the dedicated folder **`CIRCUIT-Backups`** before uploading.
+3. **Filename convention:** `<YYYYMMDDTHHMMSSZ>_<compressed-chat-name>.json` (UTC compact timestamp + lowercase hyphenated chat slug, max 40 chars).
+4. **Security:** Excludes `pair_hash`, API keys, and passwords, and refuses to overwrite existing backup files.
+5. **MCP tool:** `backup_conversation(chat_name=..., project_id=..., session_id=..., messages=..., stage_only=...)` (works for any project-authorized client; returns `status="drive_not_connected"` with the sanitized `payload` when the backend subprocess lacks Drive credentials so the calling agent can upload through its own connected Google Drive tool).
