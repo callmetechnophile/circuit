@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from apps.api.app import create_app
 from ecb.config import Settings
 from ecb.domain.enums import Role
-from ecb.domain.exceptions import AuthorizationError, ConflictError, DomainError
+from ecb.domain.exceptions import AuthorizationError, ConflictError, DomainError, NotFoundError
 from ecb.domain.models import ProjectCreate, utc_now
 from ecb.security.context import CallerContext
 from ecb.services.container import build_container
@@ -183,6 +183,18 @@ def test_two_client_ten_alternating_messages_ordering_idempotency_and_offline_re
         assert recovered["session"]["session_status"] == SessionStatus.ACTIVE.value
         assert [m["message_id"] for m in recovered["messages"]] == [offline_msg["message_id"]]
 
+        # After resume_session marks pending msg DELIVERED:
+        # - message_receive(include_delivered=False) returns count=0
+        # - message_receive(include_delivered=True) returns unacknowledged DELIVERED msg
+        after_resume_default = svc.tunnel.message_receive(ide, project_id=p.id)
+        assert after_resume_default["count"] == 0
+        after_resume_incl = svc.tunnel.message_receive(
+            ide, project_id=p.id, include_delivered=True
+        )
+        assert [m["message_id"] for m in after_resume_incl["messages"]] == [
+            offline_msg["message_id"]
+        ]
+
         # Server restart persistence: close container and open a fresh ServiceContainer
         svc.close()
         svc2 = build_container(surreal_settings)
@@ -196,6 +208,15 @@ def test_two_client_ten_alternating_messages_ordering_idempotency_and_offline_re
             assert [m["message_id"] for m in resumed_again["messages"]] == [
                 offline_msg["message_id"]
             ]
+            # Once acknowledged, even include_delivered=True must NOT re-deliver it
+            svc2.tunnel.message_acknowledge(
+                ide,
+                AcknowledgeInput(message_id=offline_msg["message_id"], session_id=s_ide.session_id),
+            )
+            after_ack = svc2.tunnel.message_receive(
+                ide, project_id=p.id, include_delivered=True
+            )
+            assert after_ack["count"] == 0
         finally:
             svc2.close()
     finally:
@@ -464,6 +485,17 @@ def test_one_hash_pair_and_join_conversation(
         assert joined["conversation_title"] == "Build Circuit Feature"
         assert [m["message_id"] for m in joined["pending_messages"]] == [first_msg["message_id"]]
 
+        # Used pair_hash and pair_expires_at must be scrubbed on BOTH sessions upon join
+        # while peer_session_id remains set to block duplicate pairing.
+        peer_after_join = svc.tunnel.get_session(web, paired["session_id"])
+        local_after_join = svc.tunnel.get_session(ide, joined["session_id"])
+        assert peer_after_join.pair_hash is None
+        assert peer_after_join.pair_expires_at is None
+        assert local_after_join.pair_hash is None
+        assert local_after_join.pair_expires_at is None
+        assert peer_after_join.peer_session_id == joined["session_id"]
+        assert local_after_join.peer_session_id == paired["session_id"]
+
         # Web automatically receives peer_joined system notification
         web_inbox = svc.tunnel.message_receive(web, project_id=p.id)
         assert web_inbox["count"] == 1
@@ -475,7 +507,7 @@ def test_one_hash_pair_and_join_conversation(
             svc.tunnel.pair_conversation(web, project_id=p.id, conversation_title="Dup")
         with pytest.raises(ConflictError):
             svc.tunnel.pair_conversation(ide, project_id=p.id, conversation_title="Dup IDE")
-        with pytest.raises(ConflictError):
+        with pytest.raises(NotFoundError):
             svc.tunnel.join_conversation(ide, pair_code=pair_code)
         other_web = _make_agent("claude-web", p.id)
         fresh_pair = svc.tunnel.pair_conversation(other_web, project_id=p.id)
@@ -543,5 +575,92 @@ def test_one_hash_pair_and_join_conversation(
             and m["payload"].get("peer_client_id") == "chatgpt-web"
             for m in ide_inbox["messages"]
         )
+    finally:
+        svc.close()
+
+
+def test_cross_project_route_mismatch_returns_404(
+    surreal_settings: Settings, admin_caller: CallerContext
+) -> None:
+    """All 6 session/message handlers must reject mismatched URL project_id with 404."""
+    svc = build_container(surreal_settings)
+    try:
+        p_a = svc.projects.register(admin_caller, ProjectCreate(slug="tun-iso-a", name="Iso A"))
+        p_b = svc.projects.register(admin_caller, ProjectCreate(slug="tun-iso-b", name="Iso B"))
+        _, multi_key = svc.auth.issue_credential(
+            admin_caller, client_id="multi-agent", label="Multi Project", is_admin=False
+        )
+        svc.auth.grant_membership(
+            admin_caller, project_id=p_a.id, client_id="multi-agent", role=Role.AGENT
+        )
+        svc.auth.grant_membership(
+            admin_caller, project_id=p_b.id, client_id="multi-agent", role=Role.AGENT
+        )
+        multi = CallerContext(
+            client_id="multi-agent",
+            origin="http",
+            roles=frozenset({Role.AGENT}),
+            allowed_project_ids=frozenset({p_a.id, p_b.id}),
+            is_admin=False,
+        )
+        sess_b = svc.tunnel.create_session(multi, CreateSessionInput(project_id=p_b.id))
+        msg_b = svc.tunnel.message_send(
+            multi,
+            SendMessageInput(
+                project_id=p_b.id,
+                session_id=sess_b.session_id,
+                recipient_id="multi-agent",
+                payload={"secret_in": "project_b"},
+            ),
+        )["message"]
+
+        app = create_app(
+            surreal_settings,
+            container=svc,
+            mount_mcp=False,
+            allowed_hosts=["127.0.0.1", "testserver"],
+        )
+        headers = {"Authorization": f"Bearer {multi_key}"}
+        with TestClient(app) as client:
+            for method, path, body in (
+                ("GET", f"/api/v1/projects/{p_a.id}/tunnel/sessions/{sess_b.session_id}", None),
+                (
+                    "POST",
+                    f"/api/v1/projects/{p_a.id}/tunnel/sessions/{sess_b.session_id}/heartbeat",
+                    {},
+                ),
+                (
+                    "POST",
+                    f"/api/v1/projects/{p_a.id}/tunnel/sessions/{sess_b.session_id}/resume",
+                    None,
+                ),
+                (
+                    "POST",
+                    f"/api/v1/projects/{p_a.id}/tunnel/sessions/{sess_b.session_id}/close",
+                    {"reason": "cross_project_attack"},
+                ),
+                ("GET", f"/api/v1/projects/{p_a.id}/tunnel/messages/{msg_b['message_id']}", None),
+                (
+                    "POST",
+                    f"/api/v1/projects/{p_a.id}/tunnel/messages/{msg_b['message_id']}/ack",
+                    None,
+                ),
+            ):
+                resp = (
+                    client.get(path, headers=headers)
+                    if method == "GET"
+                    else client.post(path, headers=headers, json=body)
+                )
+                assert resp.status_code == 404, f"{method} {path} returned {resp.status_code}"
+                assert "secret_in" not in resp.text
+                assert p_b.id not in resp.text
+
+        # Confirm Project B records were NOT mutated by mismatched path requests
+        assert svc.tunnel.get_session(multi, sess_b.session_id).session_status == (
+            SessionStatus.ACTIVE
+        )
+        assert svc.tunnel.message_status(multi, msg_b["message_id"])["message"][
+            "delivery_status"
+        ] == DeliveryStatus.QUEUED.value
     finally:
         svc.close()

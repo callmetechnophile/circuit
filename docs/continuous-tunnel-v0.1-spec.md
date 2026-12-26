@@ -55,7 +55,7 @@ flowchart LR
 |---|---|---|
 | **Stateful MCP Streamable HTTP** | Supported via `ECB_MCP_STATELESS_HTTP=false` in `FastMCP` (`mcp==1.30.0`) | Optional opt-in; **default stays `stateless_http=True`** so proxies/tunnels and server restarts never orphan `Mcp-Session-Id` handles. All session state lives durably in SurrealDB instead. |
 | **SSE Notifications (`text/event-stream`)** | Supported on FastAPI (`GET /api/v1/projects/{id}/tunnel/stream`) with `Last-Event-ID` resume cursor & heartbeats | Push channel for local/compatible HTTP clients; never assumed for ChatGPT Web or STDIO. |
-| **Bounded Long-Polling (`message_wait`)** | Universal across **all** MCP clients (ChatGPT Web, Claude, Gemini, Antigravity STDIO) | **Primary interoperable delivery tool.** Clamped `[0, 30]s`, wakes immediately on in-process event signal or polls SurrealDB every `200ms` across separate processes. |
+| **Bounded Long-Polling (`message_wait`)** | Universal across **all** MCP clients (ChatGPT Web, Claude, Gemini, Antigravity STDIO) | **Primary interoperable delivery tool.** Clamped `[0, 30]s`, wakes immediately on in-process event signal or polls SurrealDB every `200ms` across separate processes (accepted V0.1 tradeoff for cross-process STDIO ↔ HTTP simplicity; avoids requiring a separate IPC broker). |
 | **Raw WebSocket** | Not universally supported by target web MCP clients | **Intentionally omitted.** |
 
 ---
@@ -82,7 +82,7 @@ Fields: `session_id`, `project_id`, `client_id`, `client_type`, `transport`, `se
 
 Either peer (**Web → IDE** or **IDE → Web**) may initiate pairing:
 1. Initiator writes **`CIRCUIT connect`** → calls `pair_conversation(project_id?, conversation_title, client_type, transport)` → stores SHA-256 `pair_hash` with a **strict 5-minute TTL (`pair_expires_at`, 300s)** in `tunnel_sessions` (never plaintext) and returns `cir_<20 hex>` + `paste_prompt: "CIRCUIT join cir_..."`. Rejected with `ConflictError` if the caller already has an active linked session in that project.
-2. Responder pastes **`CIRCUIT join cir_...`** → calls `join_conversation(pair_code, client_type, transport)` → verifies hash & 5-minute TTL (scrubs expired hash immediately), rejects if either side is already connected or the pairing code was already used, cross-links `peer_session_id` / `peer_client_id`, emits `peer_joined`, and returns pending messages.
+2. Responder pastes **`CIRCUIT join cir_...`** → calls `join_conversation(pair_code, client_type, transport)` → verifies hash & 5-minute TTL (scrubs expired hash immediately), rejects if either side is already connected or the pairing code was already used, cross-links `peer_session_id` / `peer_client_id`, clears `pair_hash` and `pair_expires_at` on **both** sessions immediately upon pairing (while keeping `peer_session_id` to block duplicate pairing), emits `peer_joined`, and returns pending messages.
 3. Either side writes **`CIRCUIT disconnect`** → calls `disconnect_conversation()` → closes **both** linked sessions, emits `peer_disconnected`, and permanently deletes `pair_hash` / `pair_expires_at` (`NONE`) from SurrealDB so the old hash can never be reused.
 
 ## 5. Message Envelope & Delivery Semantics
@@ -106,6 +106,8 @@ stateDiagram-v2
 - **Sequence allocation:** Atomic per-`project_id` counter (`tunnel_counters:<project_id>`) updated inside `BEGIN TRANSACTION; ... COMMIT TRANSACTION;` with retry on optimistic RocksDB write conflict, backed by unique index `uq_tunnel_msg_project_seq (project_id, sequence_number)`.
 - **Producer idempotency:** Unique index `uq_tunnel_msg_idempotency (project_id, sender_id, idempotency_key)`. Duplicate sends return the existing message (`duplicate: true`) with zero extra sequence increment.
 - **Consumer idempotency:** `tunnel_acknowledgements` uses deterministic record ID `<message_id>:<client_id>` and unique index `uq_tunnel_ack_msg_client`. Repeated ACKs return the existing ACK without mutating timestamps or regressing `last_acknowledged_sequence`.
+- **Resume / receive interaction:** `resume_session` internally calls `message_resume`, transitioning recovered pending messages from `QUEUED` → `DELIVERED`. Consequently, an immediate follow-up `message_receive(include_delivered=False)` returns `count: 0`; pass `include_delivered=True` (or re-call `message_resume`) to inspect unacknowledged `DELIVERED` messages. Acknowledged messages (`ACKNOWLEDGED`) are never re-delivered.
+- **Route project scoping:** All `/api/v1/projects/{project_id}/tunnel/*` session and message handlers verify both caller authorization AND that the loaded record's `project_id` matches the URL `{project_id}` (returning `404` on cross-project mismatch even for multi-project callers).
 
 ---
 

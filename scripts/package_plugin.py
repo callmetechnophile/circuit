@@ -264,7 +264,7 @@ def main() -> int:
         return 0
 
     out_dir = Path(args.out_dir).resolve()
-    zip_name = f"circuit-plugin-v{meta['version']}.zip"
+    zip_name = f"circuit-v{meta['version']}.zip"
     zip_path = out_dir / zip_name
     digest = build_reproducible_zip(meta["plugin_dir"], zip_path)
     check = verify_zip_archive(zip_path)

@@ -18,6 +18,13 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
+from ecb.backup.conversation_backup import (
+    CIRCUIT_BACKUPS_FOLDER,
+    backup_conversation_to_gdrive,
+    build_conversation_backup_payload,
+    format_conversation_backup_filename,
+    prepare_conversation_backup,
+)
 from ecb.domain.enums import (
     ConflictStatus,
     EntityType,
@@ -186,6 +193,15 @@ def create_mcp_server(
             "pending message count. "
             "(3) When the user writes 'CIRCUIT disconnect' (or 'disconnect'), immediately call "
             "disconnect_conversation() to close both sessions and delete the pairing hash. "
+            "(4) When the user writes 'CIRCUIT backup' (or 'backup'), FIRST check if Google Drive "
+            "is connected in your client (Antigravity: run `gdrive readonly quota --json`; Web: "
+            "check your connected Google Drive app/MCP). If Google Drive is NOT connected, stop "
+            "and ask the user to connect Google Drive before retrying. When connected, ensure the "
+            f"folder '{CIRCUIT_BACKUPS_FOLDER}' exists (create it if missing), call "
+            "`backup_conversation(chat_name=..., messages=...)` to fetch the sanitized JSON from "
+            "local SurrealDB, and upload it directly using your client's Google Drive tool "
+            "(Antigravity: bare `gdrive mutate upload`; Web: Drive connector) as "
+            "`<YYYYMMDDTHHMMSSZ>_<compressed-chat-name>.json`. "
             "Frozen decisions and specifications are immutable and require explicit supersession. "
             "Cloud database sync is retired; local persistent SurrealDB is the sole authority."
         ),
@@ -1276,6 +1292,114 @@ def create_mcp_server(
             lambda c: container.tunnel.disconnect_conversation(
                 c, session_id=session_id, pair_code=pair_code, project_id=project_id
             ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def backup_conversation(
+        chat_name: str = "Untitled chat",
+        project_id: str | None = None,
+        session_id: str | None = None,
+        messages: list[dict[str, Any]] | None = None,
+        folder_name: str = CIRCUIT_BACKUPS_FOLDER,
+        stage_only: bool = False,
+        upload_via_server: bool = False,
+    ) -> dict[str, Any]:
+        """TRIGGER: 'CIRCUIT backup'. Returns sanitized chat JSON for client-side Drive upload."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            from ecb.domain.exceptions import AuthorizationError
+
+            target_pid = project_id
+            if not target_pid:
+                active = [p for p in container.projects.list_projects(c) if not p.is_archived]
+                if not active:
+                    raise ToolError("No active CIRCUIT project available for this client.")
+                proj = active[0]
+                target_pid = proj.id
+            else:
+                if not c.can_access_project(target_pid):
+                    raise AuthorizationError(
+                        f"Client '{c.client_id}' is not authorized for project '{target_pid}'."
+                    )
+                proj = container.projects.get(c, target_pid)
+
+            sess_row: dict[str, Any] | None = None
+            if session_id:
+                rows = container.surreal_db.query_rows(
+                    "SELECT * FROM tunnel_sessions WHERE session_id = $sid AND project_id = $pid "
+                    "LIMIT 1;",
+                    {"sid": session_id, "pid": target_pid},
+                )
+                if rows:
+                    row = dict(rows[0])
+                    row.pop("id", None)
+                    row.pop("pair_hash", None)
+                    sess_row = row
+            else:
+                rows = container.surreal_db.query_rows(
+                    "SELECT * FROM tunnel_sessions WHERE project_id = $pid AND client_id = $cid "
+                    "ORDER BY created_at DESC LIMIT 1;",
+                    {"pid": target_pid, "cid": c.client_id},
+                )
+                if rows:
+                    row = dict(rows[0])
+                    row.pop("id", None)
+                    row.pop("pair_hash", None)
+                    sess_row = row
+
+            resolved_sid = str(sess_row["session_id"]) if sess_row else None
+            peer_sid = str(sess_row["peer_session_id"]) if (
+                sess_row and sess_row.get("peer_session_id")
+            ) else None
+
+            sids = [s for s in (resolved_sid, peer_sid) if s]
+            tunnel_msgs: list[dict[str, Any]] = []
+            if sids:
+                msg_rows = container.surreal_db.query_rows(
+                    "SELECT * FROM tunnel_messages WHERE project_id = $pid "
+                    "AND session_id IN $sids ORDER BY sequence_number ASC;",
+                    {"pid": target_pid, "sids": sids},
+                )
+                for r in msg_rows:
+                    cleaned = dict(r)
+                    cleaned.pop("id", None)
+                    tunnel_msgs.append(cleaned)
+
+            filename = format_conversation_backup_filename(chat_name)
+            payload = build_conversation_backup_payload(
+                chat_name=chat_name,
+                filename=filename,
+                project_id=target_pid,
+                project_name=proj.name,
+                session_id=resolved_sid,
+                peer_session_id=peer_sid,
+                client_id=str(sess_row["client_id"]) if sess_row else c.client_id,
+                peer_client_id=str(sess_row["peer_client_id"]) if (
+                    sess_row and sess_row.get("peer_client_id")
+                ) else None,
+                transport=str(sess_row["transport"]) if sess_row else None,
+                session_status=str(sess_row["session_status"]) if sess_row else None,
+                tunnel_messages=tunnel_msgs,
+                transcript_messages=messages,
+                folder_name=folder_name,
+            )
+            if upload_via_server:
+                return backup_conversation_to_gdrive(
+                    payload=payload,
+                    folder_name=folder_name,
+                    stage_only=stage_only,
+                )
+            return prepare_conversation_backup(
+                payload=payload,
+                folder_name=folder_name,
+                stage_local=stage_only,
+            )
+
+        return _execute_tool(
+            "backup_conversation",
+            _resolve_caller,
+            _run,
             project_id=project_id,
         )
 

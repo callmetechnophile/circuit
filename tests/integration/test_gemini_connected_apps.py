@@ -202,7 +202,7 @@ async def test_gemini_connected_apps_static_oauth_full_lifecycle_and_revocation(
                 init = await session.initialize()
                 assert init.serverInfo.name == "CIRCUIT"
                 tools = await session.list_tools()
-                assert len(tools.tools) == 52
+                assert len(tools.tools) == 53
 
                 plist = json.loads((await session.call_tool("project_list", {})).content[0].text)
                 assert [p["id"] for p in plist["projects"]] == [p1.id]

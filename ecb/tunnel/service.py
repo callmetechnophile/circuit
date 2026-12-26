@@ -441,16 +441,18 @@ class TunnelService:
             last_seen=now,
             expires_at=now + timedelta(seconds=ttl),
             last_acknowledged_sequence=0,
-            pair_hash=pair_hash,
-            pair_expires_at=peer.pair_expires_at,
+            pair_hash=None,
+            pair_expires_at=None,
             conversation_title=peer.conversation_title,
             peer_session_id=peer.session_id,
             peer_client_id=peer.client_id,
         )
         self._save_session(local_sess)
-        # Cross-link peer session automatically so either side knows its exact recipient.
+        # Cross-link peer session automatically and scrub used pairing hash immediately.
         peer.peer_session_id = local_sess.session_id
         peer.peer_client_id = caller.client_id
+        peer.pair_hash = None
+        peer.pair_expires_at = None
         peer.last_seen = now
         self._save_session(peer)
 
@@ -601,7 +603,8 @@ class TunnelService:
         )
         return {
             "disconnected": True,
-            "hash_deleted": bool(old_hash),
+            "hash_deleted": True,
+            "hash_cleared_on_disconnect": bool(old_hash),
             "closed_sessions": closed_ids,
             "project_id": target.project_id,
         }

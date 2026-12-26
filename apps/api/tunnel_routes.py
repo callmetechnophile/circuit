@@ -11,6 +11,7 @@ from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from ecb.domain.exceptions import NotFoundError
 from ecb.security.context import CallerContext
 from ecb.tunnel.models import (
     AcknowledgeInput,
@@ -53,12 +54,16 @@ def build_tunnel_router(get_caller_fn: Any) -> APIRouter:
         items = svc.tunnel.list_sessions(caller, project_id, status=status, client_id=client_id)
         return {"sessions": [s.model_dump(mode="json") for s in items]}
 
+    def _assert_project_match(actual_project_id: str, path_project_id: str, label: str) -> None:
+        if actual_project_id != path_project_id:
+            raise NotFoundError(f"{label} not found in project '{path_project_id}'.")
+
     @router.get("/sessions/{session_id}")
     def get_session(project_id: str, session_id: str, request: Request) -> dict[str, Any]:
         caller: CallerContext = get_caller_fn(request)
         svc = request.app.state.container
         sess = svc.tunnel.get_session(caller, session_id)
-        _ = project_id
+        _assert_project_match(sess.project_id, project_id, f"Tunnel session '{session_id}'")
         return dict(sess.model_dump(mode="json"))
 
     @router.post("/sessions/{session_id}/heartbeat")
@@ -67,7 +72,8 @@ def build_tunnel_router(get_caller_fn: Any) -> APIRouter:
     ) -> dict[str, Any]:
         caller: CallerContext = get_caller_fn(request)
         svc = request.app.state.container
-        _ = project_id
+        sess = svc.tunnel.get_session(caller, session_id)
+        _assert_project_match(sess.project_id, project_id, f"Tunnel session '{session_id}'")
         return dict(
             svc.tunnel.heartbeat(
                 caller, session_id, extend_ttl_seconds=body.extend_ttl_seconds
@@ -78,7 +84,8 @@ def build_tunnel_router(get_caller_fn: Any) -> APIRouter:
     def resume_session(project_id: str, session_id: str, request: Request) -> dict[str, Any]:
         caller: CallerContext = get_caller_fn(request)
         svc = request.app.state.container
-        _ = project_id
+        sess = svc.tunnel.get_session(caller, session_id)
+        _assert_project_match(sess.project_id, project_id, f"Tunnel session '{session_id}'")
         return dict(svc.tunnel.resume_session(caller, session_id))
 
     @router.post("/sessions/{session_id}/close")
@@ -87,7 +94,8 @@ def build_tunnel_router(get_caller_fn: Any) -> APIRouter:
     ) -> dict[str, Any]:
         caller: CallerContext = get_caller_fn(request)
         svc = request.app.state.container
-        _ = project_id
+        sess = svc.tunnel.get_session(caller, session_id)
+        _assert_project_match(sess.project_id, project_id, f"Tunnel session '{session_id}'")
         return dict(
             svc.tunnel.close_session(caller, session_id, reason=body.reason).model_dump(mode="json")
         )
@@ -148,8 +156,11 @@ def build_tunnel_router(get_caller_fn: Any) -> APIRouter:
     def message_status(project_id: str, message_id: str, request: Request) -> dict[str, Any]:
         caller: CallerContext = get_caller_fn(request)
         svc = request.app.state.container
-        _ = project_id
-        return dict(svc.tunnel.message_status(caller, message_id))
+        st = svc.tunnel.message_status(caller, message_id)
+        _assert_project_match(
+            str(st["message"]["project_id"]), project_id, f"Tunnel message '{message_id}'"
+        )
+        return dict(st)
 
     @router.post("/messages/{message_id}/ack")
     def acknowledge_message(
@@ -157,7 +168,10 @@ def build_tunnel_router(get_caller_fn: Any) -> APIRouter:
     ) -> dict[str, Any]:
         caller: CallerContext = get_caller_fn(request)
         svc = request.app.state.container
-        _ = project_id
+        st = svc.tunnel.message_status(caller, message_id)
+        _assert_project_match(
+            str(st["message"]["project_id"]), project_id, f"Tunnel message '{message_id}'"
+        )
         return dict(
             svc.tunnel.message_acknowledge(
                 caller, AcknowledgeInput(message_id=message_id, session_id=session_id)

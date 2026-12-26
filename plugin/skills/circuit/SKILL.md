@@ -45,8 +45,9 @@ Local IDEs (Antigravity / Claude Code / Cursor / VS Code via local STDIO MCP)
 5. **Create & track engineering handoffs:** `handoff_create`, `handoff_get`, `handoff_status`
 6. **Record authorized development evidence:** `implementation_report`, `test_report`, `experiment_publish`, `git_commit_lookup`, `architecture_review`
 7. **Verify connection health & provenance:** `audit_query`, `sync_status`, `conflict_list`, `conflict_resolve`
+8. **One-word pairing & conversation backup:** `CIRCUIT connect` (`pair_conversation`), `CIRCUIT join cir_...` (`join_conversation`), `CIRCUIT disconnect` (`disconnect_conversation`), and `CIRCUIT backup` (`backup_conversation`: first verifies Google Drive is connected, creates folder `CIRCUIT-Backups` if missing, and saves `<YYYYMMDDTHHMMSSZ>_<compressed-chat-name>.json`)
 
-*(Admin-only backup tools — `backup_create`, `backup_list`, `backup_verify_restore`, `backup_retention` — require explicit admin credentials and are denied to non-admin agent tokens.)*
+*(Admin-only SurrealDB backup tools — `backup_create`, `backup_list`, `backup_verify_restore`, `backup_retention` — require explicit admin credentials and are denied to non-admin agent tokens.)*
 
 ## D. Connection Workflow
 
