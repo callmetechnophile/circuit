@@ -377,7 +377,7 @@ def test_message_wait_instant_wakeup_and_rest_sse_endpoints(
             data_line = next(ln for ln in body.splitlines() if ln.startswith("data: "))
             assert json.loads(data_line[6:])["payload"] == {"via": "sse"}
 
-            # Regression: max_events=2 with 3 queued messages caps cleanly & resumes via Last-Event-ID
+            # Regression: max_events=2 with 3 queued msgs caps cleanly & resumes via Last-Event-ID
             seqs_sse: list[int] = []
             for idx in range(3):
                 r_s = client.post(
