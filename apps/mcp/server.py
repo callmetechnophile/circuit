@@ -18,6 +18,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
+from adapters.github.gh_cli import GitHubCliAdapter
 from ecb.awareness.models import (
     AgentRegisterInput,
     AgentStatus,
@@ -1649,6 +1650,97 @@ def create_mcp_server(
                 project_id=project_id,
                 new_summary=new_summary,
                 keep_last_n=keep_last_n,
+            ),
+            project_id=project_id,
+        )
+
+    # ------------------------------------------------------------------
+    # Read-Only GitHub CLI (`gh`) MCP tools (5 new tools -> 68 total)
+    # ------------------------------------------------------------------
+
+    _gh_cli = GitHubCliAdapter()
+
+    def _resolve_project_repo(caller: CallerContext, project_id: str) -> str:
+        proj = container.projects.get(caller, project_id)
+        repo = proj.repo_url or container.settings.github_repo
+        return str(repo or "")
+
+    @mcp.tool()
+    def github_status(
+        project_id: str, sync_to_window: bool = True, run_limit: int = 5
+    ) -> dict[str, Any]:
+        """Read live GitHub repo/PR/CI facts via `gh` and optionally sync to Redis window."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            repo = _resolve_project_repo(c, project_id)
+            st = _gh_cli.repo_status(repo, run_limit=run_limit)
+            if sync_to_window and st.get("available"):
+                container.shared_context.append_turn(
+                    c,
+                    project_id=project_id,
+                    agent_id="github-cli",
+                    provider="github",
+                    role="system",
+                    content=(
+                        f"GitHub sync: {st['repo']} default={st['default_branch']} "
+                        f"open_prs={st['open_pr_count']} runs={len(st['recent_runs'])}"
+                    ),
+                    pinned_updates={"github_state": st},
+                )
+            return st
+
+        return _execute_tool("github_status", _resolve_caller, _run, project_id=project_id)
+
+    @mcp.tool()
+    def github_prs(
+        project_id: str, state: str = "open", limit: int = 10
+    ) -> dict[str, Any]:
+        """List pull requests for the project's GitHub repository via read-only `gh`."""
+        return _execute_tool(
+            "github_prs",
+            _resolve_caller,
+            lambda c: _gh_cli.prs(_resolve_project_repo(c, project_id), state=state, limit=limit),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def github_ci_runs(
+        project_id: str, branch: str | None = None, limit: int = 10
+    ) -> dict[str, Any]:
+        """List GitHub Actions workflow runs for the project's repository via read-only `gh`."""
+        return _execute_tool(
+            "github_ci_runs",
+            _resolve_caller,
+            lambda c: _gh_cli.ci_runs(
+                _resolve_project_repo(c, project_id), branch=branch, limit=limit
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def github_ci_logs(
+        project_id: str, run_id: int, max_chars: int = 4000
+    ) -> dict[str, Any]:
+        """Fetch redacted, truncated failed-step logs for a GitHub Actions run via `gh`."""
+        return _execute_tool(
+            "github_ci_logs",
+            _resolve_caller,
+            lambda c: _gh_cli.ci_logs(
+                _resolve_project_repo(c, project_id), run_id, max_chars=max_chars
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def github_issues(
+        project_id: str, state: str = "open", limit: int = 15
+    ) -> dict[str, Any]:
+        """List issues for the project's GitHub repository via read-only `gh`."""
+        return _execute_tool(
+            "github_issues",
+            _resolve_caller,
+            lambda c: _gh_cli.issues(
+                _resolve_project_repo(c, project_id), state=state, limit=limit
             ),
             project_id=project_id,
         )
