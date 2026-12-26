@@ -29,9 +29,9 @@ def test_registry_covers_all_required_platforms_and_separates_gemini_surfaces() 
         "antigravity-stdio",
     }.issubset(ids)
 
-    # Consumer Gemini Web must stay distinct and UNSUPPORTED
-    assert get_platform_spec("gemini-web").mcp_supported is False
-    assert get_platform_spec("gemini-web").baseline_status == CompatibilityStatus.UNSUPPORTED
+    # Consumer Gemini Web and Enterprise are tracked separately; both support Streamable HTTP
+    assert get_platform_spec("gemini-web").mcp_supported is True
+    assert get_platform_spec("gemini-web").supported_transports == ["Streamable HTTP"]
     assert get_platform_spec("gemini-enterprise").mcp_supported is True
     assert get_platform_spec("gemini-enterprise").supported_transports == ["Streamable HTTP"]
 

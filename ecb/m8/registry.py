@@ -101,34 +101,42 @@ PLATFORM_REGISTRY: dict[str, PlatformSpec] = {
     "gemini-web": PlatformSpec(
         id="gemini-web",
         name="Gemini Web (Consumer)",
-        interface="Web (gemini.google.com)",
-        mcp_supported=False,
-        connection_mode=ConnectionMode.UNSUPPORTED,
-        supported_transports=[],
+        interface="Web (gemini.google.com — Connected Apps)",
+        mcp_supported=True,
+        connection_mode=ConnectionMode.OAUTH,
+        supported_transports=["Streamable HTTP"],
         deprecated_transports=[],
-        auth_methods=[],
+        auth_methods=["OAuth 2.1 (DCR + PKCE S256)"],
         requires_https=True,
         supports_private_tunnel=False,
         supports_custom_headers=False,
         supports_localhost=False,
-        form_fields=[],
+        oauth_redirect_uris=["https://oauth-redirect.googleusercontent.com/"],
+        form_fields=[
+            "Connected App Name",
+            "Remote MCP Server URL (public HTTPS /mcp)",
+            "OAuth Authorization",
+        ],
         account_restrictions=(
-            "Consumer gemini.google.com web UI does not support custom remote MCP server URLs."
+            "Requires a Google account/region/tier with custom Connected Apps enabled in "
+            "gemini.google.com settings. Public HTTPS Streamable HTTP URL required."
         ),
         unsupported_capabilities=[
-            "Custom remote MCP connector registration in consumer web UI",
+            "SSE transport (strictly Streamable HTTP only)",
             "Local STDIO MCP servers",
+            "Direct localhost URLs without public HTTPS ingress",
             "OpenAI Secure MCP Tunnel",
         ],
-        docs_url="https://cloud.google.com/gemini/enterprise/docs",
+        docs_url="https://support.google.com/gemini/",
         notes=(
-            "Use 'gemini-enterprise' for Google Cloud Gemini Enterprise / Team editions, "
-            "which support remote Streamable HTTP custom MCP connectors."
+            "Register the public HTTPS CIRCUIT /mcp URL under Settings -> Connected Apps and "
+            "approve via One-Click OAuth 2.1."
         ),
-        baseline_status=CompatibilityStatus.UNSUPPORTED,
+        baseline_status=CompatibilityStatus.CONFIGURATION_GENERATED,
         baseline_evidence=(
-            "Official Google docs restrict custom remote MCP connectors to "
-            "Gemini Enterprise/Team, not consumer gemini.google.com."
+            "Consumer gemini.google.com supports custom remote Streamable HTTP MCP URLs via "
+            "Connected Apps (subject to tier/region rollout). Separate end-to-end consumer run "
+            "tracked independently from gemini-enterprise."
         ),
     ),
     "gemini-enterprise": PlatformSpec(

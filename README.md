@@ -183,7 +183,7 @@ sequenceDiagram
 | **Gemini Enterprise** | Streamable HTTP + One-Click OAuth | ![Verified](https://img.shields.io/badge/Verified-22c55e?style=flat-square) |
 | **Generic MCP HTTP** | Streamable HTTP + Bearer | ![Verified](https://img.shields.io/badge/Verified-22c55e?style=flat-square) |
 | **Meta Muse** | Remote MCP config | ![Generated](https://img.shields.io/badge/Config%20Ready-f59e0b?style=flat-square) |
-| **Gemini Consumer** | Custom remote MCP | ![Unsupported](https://img.shields.io/badge/Unsupported-ef4444?style=flat-square) |
+| **Gemini Consumer** | Streamable HTTP + OAuth 2.1 (Connected Apps) | ![Supported](https://img.shields.io/badge/Supported-0ea5e9?style=flat-square) |
 
 ---
 

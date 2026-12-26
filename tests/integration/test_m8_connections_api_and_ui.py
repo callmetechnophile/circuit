@@ -101,15 +101,19 @@ def test_m8_ui_auth_profile_lifecycle_rotation_and_revocation(
             mat = client.get("/api/v1/connections/matrix", headers=h_admin)
             assert mat.status_code == 200
             assert mat.json()["total_platforms"] >= 7
-            assert mat.json()["status_counts"]["UNSUPPORTED"] == 1
+            assert mat.json()["status_counts"].get("UNSUPPORTED", 0) == 0
 
-            # 4. Unsupported platform & admin-role profile rejected
+            # 4. Unknown platform & admin-role profile rejected
             bad_plat = client.post(
                 "/api/v1/connections/profiles",
                 headers=h_admin,
-                json={"platform_id": "gemini-web", "label": "Nope", "project_ids": [p1.id]},
+                json={
+                    "platform_id": "nonexistent-platform",
+                    "label": "Nope",
+                    "project_ids": [p1.id],
+                },
             )
-            assert bad_plat.status_code == 400
+            assert bad_plat.status_code in (400, 404)
             bad_role = client.post(
                 "/api/v1/connections/profiles",
                 headers=h_admin,
