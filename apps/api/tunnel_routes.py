@@ -204,7 +204,7 @@ def build_tunnel_router(get_caller_fn: Any) -> APIRouter:
                     project_id=project_id,
                     after_sequence=cursor,
                     timeout_seconds=heartbeat_seconds,
-                    limit=20,
+                    limit=min(20, max_events - sent),
                 )
                 msgs = batch["messages"]
                 if not msgs:

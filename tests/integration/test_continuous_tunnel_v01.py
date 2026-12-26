@@ -376,5 +376,38 @@ def test_message_wait_instant_wakeup_and_rest_sse_endpoints(
             assert "event: message" in body
             data_line = next(ln for ln in body.splitlines() if ln.startswith("data: "))
             assert json.loads(data_line[6:])["payload"] == {"via": "sse"}
+
+            # Regression: max_events=2 with 3 queued messages caps cleanly & resumes via Last-Event-ID
+            seqs_sse: list[int] = []
+            for idx in range(3):
+                r_s = client.post(
+                    f"/api/v1/projects/{p.id}/tunnel/messages",
+                    headers=h_web,
+                    json={
+                        "project_id": p.id,
+                        "session_id": s_web.session_id,
+                        "recipient_id": "ide-w",
+                        "payload": {"batch": idx},
+                    },
+                )
+                assert r_s.status_code == 201
+            with client.stream(
+                "GET",
+                f"/api/v1/projects/{p.id}/tunnel/stream?max_events=2&heartbeat_seconds=1",
+                headers=h_ide,
+            ) as s1:
+                for line in s1.iter_lines():
+                    if line.startswith("data: ") and '"message_id"' in line:
+                        seqs_sse.append(int(json.loads(line[6:])["sequence_number"]))
+            assert len(seqs_sse) == 2
+            with client.stream(
+                "GET",
+                f"/api/v1/projects/{p.id}/tunnel/stream?max_events=1&heartbeat_seconds=1",
+                headers={**h_ide, "Last-Event-ID": str(seqs_sse[-1])},
+            ) as s2:
+                for line in s2.iter_lines():
+                    if line.startswith("data: ") and '"message_id"' in line:
+                        seqs_sse.append(int(json.loads(line[6:])["sequence_number"]))
+            assert len(seqs_sse) == 3 and seqs_sse == sorted(seqs_sse)
     finally:
         svc.close()
