@@ -273,7 +273,7 @@ async def test_oauth_gateway_route_isolation_dcr_pkce_and_mcp_proxy(
                 init = await session.initialize()
                 assert init.serverInfo.name == "CIRCUIT"
                 tools = await session.list_tools()
-                assert len(tools.tools) == 37
+                assert len(tools.tools) == 52
                 plist = json.loads((await session.call_tool("project_list", {})).content[0].text)
                 assert [p["id"] for p in plist["projects"]] == [p1.id]
 

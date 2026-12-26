@@ -49,6 +49,13 @@ from ecb.domain.models import (
 from ecb.logging import log_event
 from ecb.security.context import CallerContext
 from ecb.services.container import ServiceContainer
+from ecb.tunnel.models import (
+    AcknowledgeInput,
+    CreateSessionInput,
+    MessageType,
+    SendMessageInput,
+    SessionStatus,
+)
 
 _CIRCUIT_ICON_URL = (
     "https://raw.githubusercontent.com/callmetechnophile/circuit/main/plugin/assets/circuit-logo.png"
@@ -162,10 +169,23 @@ def create_mcp_server(
             )
         ],
         instructions=(
-            "CIRCUIT (formerly ECB / Engineering Context Bridge) connects web agents to local "
-            "IDEs and provides project-scoped specifications, decisions, versioned context "
-            "records, handoffs, implementation/test reports, and audit history. "
-            "Always identify the target project explicitly via project_list/project_get. "
+            "CIRCUIT connects web agents to local IDEs and provides project-scoped specifications, "
+            "decisions, versioned context records, handoffs, implementation/test reports, and "
+            "audit history. "
+            "ONE-WORD CONNECT PROTOCOL: "
+            "(1) When the user writes 'CIRCUIT connect' (or 'connect'), immediately call "
+            "pair_conversation (if no project_id is given, call project_list first and use the "
+            "active project automatically) and reply with ONLY the returned `paste_prompt` "
+            "('CIRCUIT join cir_...') inside a copyable code block. In IDE agents that support "
+            "background tasks, also start a background watcher waiting for the peer's "
+            "'peer_joined' event (up to 5 minutes) and print the confirmation message "
+            "('Connected — CIRCUIT pairing successful.') immediately once joined. "
+            "(2) When the user writes 'CIRCUIT join cir_...' (or pastes a bare 'cir_...' code), "
+            "immediately call join_conversation(pair_code=...) and print "
+            "'Connected — CIRCUIT pairing successful.' with peer, session ID, project, and "
+            "pending message count. "
+            "(3) When the user writes 'CIRCUIT disconnect' (or 'disconnect'), immediately call "
+            "disconnect_conversation() to close both sessions and delete the pairing hash. "
             "Frozen decisions and specifications are immutable and require explicit supersession. "
             "Cloud database sync is retired; local persistent SurrealDB is the sole authority."
         ),
@@ -982,6 +1002,280 @@ def create_mcp_server(
             "architecture_review",
             _resolve_caller,
             lambda c: container.coordination.architecture_review(c, project_id),
+            project_id=project_id,
+        )
+
+    # ------------------------------------------------------------------
+    # Continuous Bidirectional Tunnel V0.1 tools (12 new tools -> 49 total)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def create_session(
+        project_id: str,
+        client_type: str = "agent",
+        transport: str = "stdio",
+        ttl_seconds: int | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Create a persistent project-scoped tunnel session for the authenticated client."""
+        payload = CreateSessionInput(
+            project_id=project_id,
+            client_type=client_type,
+            transport=transport,
+            ttl_seconds=ttl_seconds,
+            metadata=metadata or {},
+        )
+        return _execute_tool(
+            "create_session",
+            _resolve_caller,
+            lambda c: _dump(container.tunnel.create_session(c, payload)),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def get_session(session_id: str) -> dict[str, Any]:
+        """Retrieve a persistent tunnel session and refresh its liveness status."""
+        return _execute_tool(
+            "get_session",
+            _resolve_caller,
+            lambda c: _dump(container.tunnel.get_session(c, session_id)),
+        )
+
+    @mcp.tool()
+    def heartbeat(session_id: str, extend_ttl_seconds: int | None = None) -> dict[str, Any]:
+        """Record a client liveness heartbeat and extend session TTL."""
+        return _execute_tool(
+            "heartbeat",
+            _resolve_caller,
+            lambda c: _dump(
+                container.tunnel.heartbeat(c, session_id, extend_ttl_seconds=extend_ttl_seconds)
+            ),
+        )
+
+    @mcp.tool()
+    def resume_session(session_id: str) -> dict[str, Any]:
+        """Reconnect an active or disconnected session and recover pending ordered messages."""
+        return _execute_tool(
+            "resume_session",
+            _resolve_caller,
+            lambda c: container.tunnel.resume_session(c, session_id),
+        )
+
+    @mcp.tool()
+    def close_session(session_id: str, reason: str = "closed_by_client") -> dict[str, Any]:
+        """Explicitly close and terminate a persistent tunnel session."""
+        return _execute_tool(
+            "close_session",
+            _resolve_caller,
+            lambda c: _dump(container.tunnel.close_session(c, session_id, reason=reason)),
+        )
+
+    @mcp.tool()
+    def list_sessions(
+        project_id: str,
+        status: str | None = None,
+        client_id: str | None = None,
+    ) -> dict[str, Any]:
+        """List persistent tunnel sessions in a project with optional status/client filter."""
+        st = SessionStatus(status) if status else None
+        return _execute_tool(
+            "list_sessions",
+            _resolve_caller,
+            lambda c: {
+                "sessions": [
+                    _dump(s)
+                    for s in container.tunnel.list_sessions(
+                        c, project_id, status=st, client_id=client_id
+                    )
+                ]
+            },
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def message_send(
+        project_id: str,
+        session_id: str,
+        recipient_id: str,
+        payload: dict[str, Any],
+        message_type: str = "message",
+        idempotency_key: str | None = None,
+        correlation_id: str | None = None,
+        ttl_seconds: int | None = None,
+    ) -> dict[str, Any]:
+        """Persist and enqueue an ordered message with at-least-once delivery semantics."""
+        inp = SendMessageInput(
+            project_id=project_id,
+            session_id=session_id,
+            recipient_id=recipient_id,
+            message_type=MessageType(message_type),
+            payload=payload,
+            idempotency_key=idempotency_key,
+            correlation_id=correlation_id,
+            ttl_seconds=ttl_seconds,
+        )
+        return _execute_tool(
+            "message_send",
+            _resolve_caller,
+            lambda c: container.tunnel.message_send(c, inp),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def message_receive(
+        project_id: str,
+        recipient_id: str | None = None,
+        after_sequence: int = 0,
+        limit: int = 50,
+        include_delivered: bool = False,
+        seen_message_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Receive pending queued messages addressed to the authenticated client."""
+        return _execute_tool(
+            "message_receive",
+            _resolve_caller,
+            lambda c: container.tunnel.message_receive(
+                c,
+                project_id=project_id,
+                recipient_id=recipient_id,
+                after_sequence=after_sequence,
+                limit=limit,
+                include_delivered=include_delivered,
+                seen_message_ids=seen_message_ids,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def message_wait(
+        project_id: str,
+        recipient_id: str | None = None,
+        after_sequence: int = 0,
+        timeout_seconds: float = 15.0,
+        limit: int = 20,
+        seen_message_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Bounded long-poll waiting for queued messages (universal MCP fallback)."""
+        return _execute_tool(
+            "message_wait",
+            _resolve_caller,
+            lambda c: container.tunnel.message_wait(
+                c,
+                project_id=project_id,
+                recipient_id=recipient_id,
+                after_sequence=after_sequence,
+                timeout_seconds=timeout_seconds,
+                limit=limit,
+                seen_message_ids=seen_message_ids,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def message_acknowledge(message_id: str, session_id: str | None = None) -> dict[str, Any]:
+        """Idempotently acknowledge receipt of a delivered tunnel message."""
+        inp = AcknowledgeInput(message_id=message_id, session_id=session_id)
+        return _execute_tool(
+            "message_acknowledge",
+            _resolve_caller,
+            lambda c: container.tunnel.message_acknowledge(c, inp),
+        )
+
+    @mcp.tool()
+    def message_status(message_id: str) -> dict[str, Any]:
+        """Inspect delivery status, retry count, attempts, and acknowledgements of a message."""
+        return _execute_tool(
+            "message_status",
+            _resolve_caller,
+            lambda c: container.tunnel.message_status(c, message_id),
+        )
+
+    @mcp.tool()
+    def message_resume(
+        project_id: str,
+        session_id: str | None = None,
+        after_sequence: int | None = None,
+        limit: int = 100,
+        seen_message_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Recover unacknowledged ordered messages after a disconnect or restart."""
+        return _execute_tool(
+            "message_resume",
+            _resolve_caller,
+            lambda c: container.tunnel.message_resume(
+                c,
+                project_id=project_id,
+                session_id=session_id,
+                after_sequence=after_sequence,
+                limit=limit,
+                seen_message_ids=seen_message_ids,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def pair_conversation(
+        project_id: str | None = None,
+        conversation_title: str = "Untitled conversation",
+        client_type: str = "web",
+        transport: str = "streamable-http",
+        ttl_seconds: int | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """TRIGGER: 'CIRCUIT connect'. Generates a cir_... hash + copyable 'CIRCUIT join' prompt."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            target_pid = project_id
+            if not target_pid:
+                active = [p for p in container.projects.list_projects(c) if not p.is_archived]
+                if not active:
+                    raise ToolError("No active CIRCUIT project available for this client.")
+                target_pid = active[0].id
+            return container.tunnel.pair_conversation(
+                c,
+                project_id=target_pid,
+                conversation_title=conversation_title,
+                client_type=client_type,
+                transport=transport,
+                ttl_seconds=ttl_seconds,
+                metadata=metadata,
+            )
+
+        return _execute_tool(
+            "pair_conversation",
+            _resolve_caller,
+            _run,
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def join_conversation(
+        pair_code: str,
+        client_type: str = "ide",
+        transport: str = "stdio",
+    ) -> dict[str, Any]:
+        """TRIGGER: 'CIRCUIT join cir_...' or bare 'cir_...'. Auto-links both peers via DB hash."""
+        return _execute_tool(
+            "join_conversation",
+            _resolve_caller,
+            lambda c: container.tunnel.join_conversation(
+                c, pair_code=pair_code, client_type=client_type, transport=transport
+            ),
+        )
+
+    @mcp.tool()
+    def disconnect_conversation(
+        session_id: str | None = None,
+        pair_code: str | None = None,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """TRIGGER: 'CIRCUIT disconnect'. Closes both linked sessions and deletes the pair hash."""
+        return _execute_tool(
+            "disconnect_conversation",
+            _resolve_caller,
+            lambda c: container.tunnel.disconnect_conversation(
+                c, session_id=session_id, pair_code=pair_code, project_id=project_id
+            ),
             project_id=project_id,
         )
 

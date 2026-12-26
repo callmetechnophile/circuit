@@ -30,6 +30,11 @@ ECB_TABLES: tuple[str, ...] = (
     "audit_events",
     "client_credentials",
     "project_memberships",
+    "tunnel_sessions",
+    "tunnel_counters",
+    "tunnel_messages",
+    "tunnel_acknowledgements",
+    "tunnel_delivery_attempts",
 )
 
 SCHEMA_STATEMENTS: tuple[str, ...] = (
@@ -191,6 +196,64 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     (
         "DEFINE INDEX IF NOT EXISTS ix_conn_profiles_client "
         "ON TABLE mcp_connection_profiles FIELDS client_id;"
+    ),
+    # 17. tunnel_sessions (Continuous Bidirectional Tunnel V0.1)
+    "DEFINE TABLE IF NOT EXISTS tunnel_sessions SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_tunnel_sessions_project "
+        "ON TABLE tunnel_sessions FIELDS project_id;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_tunnel_sessions_client "
+        "ON TABLE tunnel_sessions FIELDS client_id;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_tunnel_sessions_status_expires "
+        "ON TABLE tunnel_sessions FIELDS session_status, expires_at;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_tunnel_sessions_pair_hash "
+        "ON TABLE tunnel_sessions FIELDS pair_hash;"
+    ),
+    # 18. tunnel_counters (atomic monotonic sequence counters per project_id)
+    "DEFINE TABLE IF NOT EXISTS tunnel_counters SCHEMALESS;",
+    # 19. tunnel_messages (durable ordered message queue)
+    "DEFINE TABLE IF NOT EXISTS tunnel_messages SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_tunnel_msg_project_seq "
+        "ON TABLE tunnel_messages FIELDS project_id, sequence_number UNIQUE;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_tunnel_msg_idempotency "
+        "ON TABLE tunnel_messages FIELDS project_id, sender_id, idempotency_key UNIQUE;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_tunnel_msg_project_recipient_status "
+        "ON TABLE tunnel_messages FIELDS project_id, recipient_id, delivery_status;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_tunnel_msg_session_seq "
+        "ON TABLE tunnel_messages FIELDS session_id, sequence_number;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_tunnel_msg_expires_at "
+        "ON TABLE tunnel_messages FIELDS expires_at;"
+    ),
+    # 20. tunnel_acknowledgements (idempotent recipient ACKs)
+    "DEFINE TABLE IF NOT EXISTS tunnel_acknowledgements SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_tunnel_ack_msg_client "
+        "ON TABLE tunnel_acknowledgements FIELDS message_id, client_id UNIQUE;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_tunnel_ack_project_client "
+        "ON TABLE tunnel_acknowledgements FIELDS project_id, client_id;"
+    ),
+    # 21. tunnel_delivery_attempts (audit trail of delivery/retry attempts)
+    "DEFINE TABLE IF NOT EXISTS tunnel_delivery_attempts SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_tunnel_attempts_msg "
+        "ON TABLE tunnel_delivery_attempts FIELDS message_id;"
     ),
 )
 

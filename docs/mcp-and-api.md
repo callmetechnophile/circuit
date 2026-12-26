@@ -37,7 +37,7 @@ $env:ECB_MCP_STATELESS_HTTP = "true"
 - Remote MCP endpoint: `POST/GET /mcp` (requires valid, non-revoked per-client Bearer key or `X-API-Key`; DNS rebinding protection enabled)
 - **Tunnel forwarding:** See [`deployment/tunnel/README.md`](../deployment/tunnel/README.md) and `scripts/ecb_tunnel.py`.
 
-## MCP Tool Inventory (37 Tools)
+## MCP Tool Inventory (52 Tools)
 
 - **Projects (4):** `project_list`, `project_register`, `project_get`, `project_update`
 - **Workspaces (3):** `workspace_register`, `workspace_list`, `workspace_resolve`
@@ -48,7 +48,18 @@ $env:ECB_MCP_STATELESS_HTTP = "true"
 - **Historical Provenance & Conflicts (3):** `sync_status` (local provenance only; cloud sync retired), `conflict_list`, `conflict_resolve`
 - **Encrypted Backups (4, admin-only):** `backup_create`, `backup_list`, `backup_verify_restore`, `backup_retention`
 - **Coordination & Intelligence (8):** `handoff_create`, `handoff_get`, `handoff_status`, `implementation_report`, `test_report`, `experiment_publish`, `git_commit_lookup`, `architecture_review`
+- **Continuous Bidirectional Tunnel V0.1 (15):** `create_session`, `get_session`, `heartbeat`, `resume_session`, `close_session`, `list_sessions`, `message_send`, `message_receive`, `message_wait`, `message_acknowledge`, `message_status`, `message_resume`, `pair_conversation`, `join_conversation`, `disconnect_conversation`
 - **Retired (not exposed):** `sync_trigger`
+
+## Continuous Tunnel REST & SSE Endpoints
+
+Mounted under `/api/v1/projects/{project_id}/tunnel/*` (all authenticated, project-isolated):
+- `POST/GET /sessions`, `GET /sessions/{session_id}`, `POST /sessions/{session_id}/{heartbeat,resume,close}`
+- `POST/GET /messages`, `GET /messages/wait`, `GET /messages/{message_id}`, `POST /messages/{message_id}/ack`
+- `GET /stream` (SSE push with `Last-Event-ID` resume cursor & heartbeats)
+- `GET /metrics`, `POST /cleanup` (admin/maintainer)
+
+See [`docs/continuous-tunnel-v0.1-spec.md`](continuous-tunnel-v0.1-spec.md).
 
 ## ChatGPT Web Least-Privilege Recommendation
 

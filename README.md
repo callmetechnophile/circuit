@@ -287,6 +287,7 @@ Some integration tests require a running local SurrealDB instance and explicit t
 - [M8 endpoint generation guide](ecb/m8-endpoint-generation-guide.md)
 - [M8 implementation report](ecb/m8-implementation-report.md)
 - [M8 platform compatibility matrix](ecb/m8-platform-compatibility-matrix.md)
+- [Continuous Bidirectional Tunnel V0.1 spec](docs/continuous-tunnel-v0.1-spec.md)
 - [Historical engineering records](ecb/)
 
 ## Project status

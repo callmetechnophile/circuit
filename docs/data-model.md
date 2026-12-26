@@ -23,6 +23,12 @@ Defined idempotently as `SCHEMALESS` in `adapters/surrealdb/schema.py` with expl
 | `sync_events` *(historical provenance)* | Retained legacy outbox records from pre-local-first era | `UNIQUE(event_id)` (no new rows emitted by default) |
 | `sync_inbox` *(historical provenance)* | Retained legacy inbox ledger | `UNIQUE(event_id)` |
 | `sync_conflicts` *(historical provenance)* | Preserved conflicts resolvable with audit trail | Indexed `project_id`, `status` |
+| `mcp_connection_profiles` *(M8)* | Platform connection profile metadata (no plaintext keys) | Indexed `platform_id`, `client_id` |
+| `tunnel_sessions` *(Tunnel V0.1)* | Persistent client sessions with liveness & resume cursor | Indexed `project_id`, `client_id`, `(session_status, expires_at)` |
+| `tunnel_counters` *(Tunnel V0.1)* | Atomic monotonic sequence counter per `project_id` | Transactional `UPSERT ... SET seq += 1` |
+| `tunnel_messages` *(Tunnel V0.1)* | Durable ordered at-least-once message queue | `UNIQUE(project_id, sequence_number)`, `UNIQUE(project_id, sender_id, idempotency_key)` |
+| `tunnel_acknowledgements` *(Tunnel V0.1)* | Idempotent recipient acknowledgements | `UNIQUE(message_id, client_id)` |
+| `tunnel_delivery_attempts` *(Tunnel V0.1)* | Delivery and retry attempt log | Indexed `message_id` |
 
 ## Full-Text Search
 

@@ -27,6 +27,7 @@ from ecb.services.project_service import ProjectService
 from ecb.services.spec_service import SpecificationService
 from ecb.services.sync_service import SyncService
 from ecb.services.workspace_service import WorkspaceService
+from ecb.tunnel.service import TunnelService
 
 
 @dataclass(slots=True)
@@ -47,6 +48,7 @@ class ServiceContainer:
     coordination: CoordinationService
     intelligence: IntelligenceService
     connections: ConnectionService
+    tunnel: TunnelService
     server_manager: LocalSurrealManager | None = None
 
     def uow(self) -> UnitOfWork:
@@ -111,5 +113,6 @@ def build_container(
         coordination=CoordinationService(uow_factory),
         intelligence=IntelligenceService(uow_factory),
         connections=ConnectionService(settings, active_surreal, auth_service, uow_factory),
+        tunnel=TunnelService(settings, active_surreal),
         server_manager=manager,
     )
