@@ -14,6 +14,7 @@ from ecb.backup.conversation_backup import (
     build_conversation_backup_payload,
     compress_chat_name,
     format_conversation_backup_filename,
+    prepare_conversation_backup,
 )
 from ecb.backup.storage import LocalDirectoryBackupStorage, StoredBackupObject
 
@@ -172,6 +173,41 @@ def test_stage_only_refuses_overwrite(tmp_path: Path) -> None:
     assert Path(first["staged_path"]).is_file()
     with pytest.raises(FileExistsError):
         backup_conversation_to_gdrive(payload=payload, stage_only=True, stage_dir=tmp_path)
+
+
+def test_prepare_conversation_backup_for_client_upload(tmp_path: Path) -> None:
+    payload = build_conversation_backup_payload(
+        chat_name="Client Upload",
+        filename="20261226T144400Z_client-upload.json",
+        project_id="proj-1",
+        tunnel_messages=[
+            {
+                "message_id": "m1",
+                "sequence_number": 1,
+                "session_id": "sess-1",
+                "sender_id": "chatgpt-web",
+                "recipient_id": "antigravity-local",
+                "message_type": "system",
+                "delivery_status": "ACKNOWLEDGED",
+                "created_at": "2026-12-26T14:44:00Z",
+                "payload": {"event": "peer_joined"},
+            }
+        ],
+    )
+    direct = prepare_conversation_backup(payload=payload)
+    assert direct["ok"] is True
+    assert direct["status"] == "ready_for_drive_upload"
+    assert direct["folder_name"] == CIRCUIT_BACKUPS_FOLDER
+    assert direct["filename"] == "20261226T144400Z_client-upload.json"
+    assert direct["message_count"] == 1
+    assert direct["payload"]["messages"][0]["origin"] == "tunnel"
+    assert "staged_path" not in direct
+
+    staged = prepare_conversation_backup(payload=payload, stage_local=True, stage_dir=tmp_path)
+    assert staged["ok"] is True
+    assert Path(staged["staged_path"]).is_file()
+    with pytest.raises(FileExistsError):
+        prepare_conversation_backup(payload=payload, stage_local=True, stage_dir=tmp_path)
 
 
 def test_backup_with_local_directory_storage_roundtrip(tmp_path: Path) -> None:

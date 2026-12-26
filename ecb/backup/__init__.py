@@ -8,6 +8,7 @@ from ecb.backup.conversation_backup import (
     check_gdrive_connected,
     compress_chat_name,
     format_conversation_backup_filename,
+    prepare_conversation_backup,
 )
 from ecb.backup.crypto import (
     BACKUP_FORMAT,
@@ -54,5 +55,6 @@ __all__ = [
     "format_conversation_backup_filename",
     "generate_backup_key_b64",
     "load_or_create_key",
+    "prepare_conversation_backup",
     "select_backups_to_delete",
 ]

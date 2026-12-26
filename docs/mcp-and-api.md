@@ -47,7 +47,7 @@ $env:ECB_MCP_STATELESS_HTTP = "true"
 - **Audit (1):** `audit_query`
 - **Historical Provenance & Conflicts (3):** `sync_status` (local provenance only; cloud sync retired), `conflict_list`, `conflict_resolve`
 - **Encrypted Backups (4, admin-only):** `backup_create`, `backup_list`, `backup_verify_restore`, `backup_retention`
-- **Conversation Backup (1):** `backup_conversation` (checks Google Drive connectivity, creates `CIRCUIT-Backups` folder if missing, saves `<YYYYMMDDTHHMMSSZ>_<compressed-chat-name>.json`)
+- **Conversation Backup (1):** `backup_conversation` (reads sanitized session JSON from local SurrealDB and returns `ready_for_drive_upload` for Antigravity bare `gdrive` or web Drive connector to check connectivity, ensure `CIRCUIT-Backups`, and upload `<YYYYMMDDTHHMMSSZ>_<compressed-chat-name>.json`)
 - **Coordination & Intelligence (8):** `handoff_create`, `handoff_get`, `handoff_status`, `implementation_report`, `test_report`, `experiment_publish`, `git_commit_lookup`, `architecture_review`
 - **Continuous Bidirectional Tunnel V0.1 (15):** `create_session`, `get_session`, `heartbeat`, `resume_session`, `close_session`, `list_sessions`, `message_send`, `message_receive`, `message_wait`, `message_acknowledge`, `message_status`, `message_resume`, `pair_conversation`, `join_conversation`, `disconnect_conversation`
 - **Retired (not exposed):** `sync_trigger`

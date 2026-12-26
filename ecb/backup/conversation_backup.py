@@ -152,6 +152,64 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def prepare_conversation_backup(
+    *,
+    payload: dict[str, Any],
+    folder_name: str = CIRCUIT_BACKUPS_FOLDER,
+    stage_local: bool = False,
+    stage_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Prepare a sanitized conversation backup JSON for the calling agent to upload to Drive.
+
+    Designed so Antigravity (bare `gdrive` CLI) or web agents (ChatGPT/Claude Google Drive
+    connector) perform the connectivity check, folder creation, and upload directly —
+    no secondary OAuth login or subprocess Drive credentials required inside the Python server.
+    """
+    filename = str(
+        payload.get("filename")
+        or format_conversation_backup_filename(str(payload.get("chat_name") or "chat"))
+    )
+    raw_bytes = (json.dumps(payload, indent=2, default=str) + "\n").encode("utf-8")
+    digest = _sha256_bytes(raw_bytes)
+    msg_count = int(payload.get("message_count", 0))
+
+    result: dict[str, Any] = {
+        "ok": True,
+        "status": "ready_for_drive_upload",
+        "folder_name": folder_name,
+        "filename": filename,
+        "size_bytes": len(raw_bytes),
+        "sha256": digest,
+        "message_count": msg_count,
+        "payload": payload,
+        "instructions": (
+            "1. Check that Google Drive is connected in your client "
+            "(Antigravity: `gdrive readonly quota --json`; Web: your Google Drive connector). "
+            "If not connected, stop and ask the user to connect Google Drive. "
+            f"2. Ensure folder '{folder_name}' exists in Google Drive (create it if missing). "
+            f"3. Upload this JSON as '{filename}' inside '{folder_name}'."
+        ),
+    }
+    if stage_local:
+        target_dir = stage_dir or (Path(".ecb") / "conversation_backups")
+        target_dir.mkdir(parents=True, exist_ok=True)
+        staged_path = target_dir / filename
+        if staged_path.exists():
+            raise FileExistsError(
+                f"Refusing to overwrite existing staged backup '{filename}'."
+            )
+        staged_path.write_bytes(raw_bytes)
+        result["staged_path"] = str(staged_path.resolve())
+        result["instructions"] = (
+            "1. Check that Google Drive is connected in your client "
+            "(Antigravity: `gdrive readonly quota --json`; Web: your Google Drive connector). "
+            "If not connected, stop and ask the user to connect Google Drive. "
+            f"2. Ensure folder '{folder_name}' exists in Google Drive (create it if missing). "
+            f"3. Upload '{staged_path.resolve()}' as '{filename}' inside '{folder_name}'."
+        )
+    return result
+
+
 def backup_conversation_to_gdrive(
     *,
     payload: dict[str, Any],

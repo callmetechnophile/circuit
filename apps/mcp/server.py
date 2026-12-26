@@ -23,6 +23,7 @@ from ecb.backup.conversation_backup import (
     backup_conversation_to_gdrive,
     build_conversation_backup_payload,
     format_conversation_backup_filename,
+    prepare_conversation_backup,
 )
 from ecb.domain.enums import (
     ConflictStatus,
@@ -193,12 +194,13 @@ def create_mcp_server(
             "(3) When the user writes 'CIRCUIT disconnect' (or 'disconnect'), immediately call "
             "disconnect_conversation() to close both sessions and delete the pairing hash. "
             "(4) When the user writes 'CIRCUIT backup' (or 'backup'), FIRST check if Google Drive "
-            "is connected (on Antigravity run `gdrive readonly quota --json`; on web agents check "
-            "your connected Google Drive app/MCP). If Google Drive is NOT connected, stop and ask "
-            "the user to connect Google Drive before retrying. When connected, ensure the folder "
-            f"'{CIRCUIT_BACKUPS_FOLDER}' exists (create it if missing), then call "
-            "`backup_conversation(chat_name=..., messages=...)` (or upload the returned JSON "
-            "`payload` directly through your connected Google Drive tool) using filename format "
+            "is connected in your client (Antigravity: run `gdrive readonly quota --json`; Web: "
+            "check your connected Google Drive app/MCP). If Google Drive is NOT connected, stop "
+            "and ask the user to connect Google Drive before retrying. When connected, ensure the "
+            f"folder '{CIRCUIT_BACKUPS_FOLDER}' exists (create it if missing), call "
+            "`backup_conversation(chat_name=..., messages=...)` to fetch the sanitized JSON from "
+            "local SurrealDB, and upload it directly using your client's Google Drive tool "
+            "(Antigravity: bare `gdrive mutate upload`; Web: Drive connector) as "
             "`<YYYYMMDDTHHMMSSZ>_<compressed-chat-name>.json`. "
             "Frozen decisions and specifications are immutable and require explicit supersession. "
             "Cloud database sync is retired; local persistent SurrealDB is the sole authority."
@@ -1301,8 +1303,9 @@ def create_mcp_server(
         messages: list[dict[str, Any]] | None = None,
         folder_name: str = CIRCUIT_BACKUPS_FOLDER,
         stage_only: bool = False,
+        upload_via_server: bool = False,
     ) -> dict[str, Any]:
-        """TRIGGER: 'CIRCUIT backup'. Checks Drive, ensures CIRCUIT-Backups, saves chat JSON."""
+        """TRIGGER: 'CIRCUIT backup'. Returns sanitized chat JSON for client-side Drive upload."""
 
         def _run(c: CallerContext) -> dict[str, Any]:
             from ecb.domain.exceptions import AuthorizationError
@@ -1381,10 +1384,16 @@ def create_mcp_server(
                 transcript_messages=messages,
                 folder_name=folder_name,
             )
-            return backup_conversation_to_gdrive(
+            if upload_via_server:
+                return backup_conversation_to_gdrive(
+                    payload=payload,
+                    folder_name=folder_name,
+                    stage_only=stage_only,
+                )
+            return prepare_conversation_backup(
                 payload=payload,
                 folder_name=folder_name,
-                stage_only=stage_only,
+                stage_local=stage_only,
             )
 
         return _execute_tool(
