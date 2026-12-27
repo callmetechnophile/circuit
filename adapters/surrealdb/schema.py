@@ -35,6 +35,13 @@ ECB_TABLES: tuple[str, ...] = (
     "tunnel_messages",
     "tunnel_acknowledgements",
     "tunnel_delivery_attempts",
+    "agent_identities",
+    "agent_progress",
+    "awareness_events",
+    "awareness_findings",
+    "shared_context_state",
+    "shared_context_turns",
+    "web_chats",
 )
 
 SCHEMA_STATEMENTS: tuple[str, ...] = (
@@ -254,6 +261,80 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     (
         "DEFINE INDEX IF NOT EXISTS ix_tunnel_attempts_msg "
         "ON TABLE tunnel_delivery_attempts FIELDS message_id;"
+    ),
+    # 22. agent_identities (project-scoped agent registry, distinct from sessions)
+    "DEFINE TABLE IF NOT EXISTS agent_identities SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_agent_identities_project_agent "
+        "ON TABLE agent_identities FIELDS project_id, agent_id UNIQUE;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_agent_identities_project_client "
+        "ON TABLE agent_identities FIELDS project_id, client_id;"
+    ),
+    # 23. agent_progress (latest durable self-reported status per project agent)
+    "DEFINE TABLE IF NOT EXISTS agent_progress SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_agent_progress_project_agent "
+        "ON TABLE agent_progress FIELDS project_id, agent_id UNIQUE;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_agent_progress_project_status "
+        "ON TABLE agent_progress FIELDS project_id, status;"
+    ),
+    # 24. awareness_events (durable outbox + ordered replayable event log)
+    "DEFINE TABLE IF NOT EXISTS awareness_events SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_awareness_events_project_seq "
+        "ON TABLE awareness_events FIELDS project_id, sequence_number UNIQUE;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_awareness_events_idempotency "
+        "ON TABLE awareness_events FIELDS project_id, actor_client_id, idempotency_key UNIQUE;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_awareness_events_relayed "
+        "ON TABLE awareness_events FIELDS project_id, relayed_to_redis;"
+    ),
+    # 25. awareness_findings (append-only attributed findings; preserves conflicts)
+    "DEFINE TABLE IF NOT EXISTS awareness_findings SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_awareness_findings_project_topic "
+        "ON TABLE awareness_findings FIELDS project_id, topic;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_awareness_findings_project_created "
+        "ON TABLE awareness_findings FIELDS project_id, created_at;"
+    ),
+    # 26. shared_context_state (durable mirror of Redis pinned state + rolling summary)
+    "DEFINE TABLE IF NOT EXISTS shared_context_state SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_shared_ctx_state_project "
+        "ON TABLE shared_context_state FIELDS project_id UNIQUE;"
+    ),
+    # 27. shared_context_turns (append-only durable archive for hot Redis ring rebuild)
+    "DEFINE TABLE IF NOT EXISTS shared_context_turns SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_shared_ctx_turns_project_seq "
+        "ON TABLE shared_context_turns FIELDS project_id, turn_seq UNIQUE;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_shared_ctx_turns_idempotency "
+        "ON TABLE shared_context_turns FIELDS project_id, actor_client_id, idempotency_key UNIQUE;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_shared_ctx_turns_chat_seq "
+        "ON TABLE shared_context_turns FIELDS project_id, chat_id, turn_seq;"
+    ),
+    # 28. web_chats (persistent chat_id hash sessions across web agents until explicitly deleted)
+    "DEFINE TABLE IF NOT EXISTS web_chats SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS uq_web_chats_chat_id "
+        "ON TABLE web_chats FIELDS chat_id UNIQUE;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_web_chats_project_status "
+        "ON TABLE web_chats FIELDS project_id, status;"
     ),
 )
 

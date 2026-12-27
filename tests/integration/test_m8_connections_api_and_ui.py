@@ -226,7 +226,7 @@ async def test_m8_automated_read_only_verifier_upgrades_status_only_on_live_pass
             )
             assert res.overall_ok is True
             assert res.status.value == "FUNCTIONALLY_VERIFIED"
-            assert res.tool_count == 53
+            assert res.tool_count == 75
             assert res.server_name == "CIRCUIT"
             check_map = {c.check: c.passed for c in res.checks}
             assert check_map["reachability"] is True

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cxrcxxt-mcp"
-version = "1.0.1"
+version = "1.1.0"
 description = "CIRCUIT — A tool that connects web agents to local IDEs."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -52,6 +52,9 @@ Repository = "https://github.com/callmetechnophile/circuit"
 Issues = "https://github.com/callmetechnophile/circuit/issues"
 
 [project.optional-dependencies]
+awareness = [
+    "redis>=5.0,<7",
+]
 dev = [
     "pytest>=8.2,<9",
     "pytest-asyncio>=0.24,<1",

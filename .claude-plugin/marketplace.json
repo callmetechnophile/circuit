@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "circuit-marketplace",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Official CIRCUIT plugin marketplace — connect web AI agents to local IDEs via MCP.",
   "owner": {
     "name": "callmetechnophile",
@@ -11,7 +11,7 @@
     {
       "name": "circuit",
       "description": "CIRCUIT — Connect web AI agents to local IDEs and engineering development environments.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": {
         "name": "callmetechnophile",
         "url": "https://github.com/callmetechnophile/circuit"

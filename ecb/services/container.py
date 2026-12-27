@@ -14,6 +14,10 @@ from adapters.surrealdb import (
     apply_surrealdb_schema,
     make_surreal_uow_factory,
 )
+from ecb.awareness.context_window import SharedContextWindowService
+from ecb.awareness.orchestrator import OrchestratorService
+from ecb.awareness.service import AwarenessService
+from ecb.awareness.web_chats import WebChatService
 from ecb.config import Settings
 from ecb.m8.service import ConnectionService
 from ecb.repositories.interfaces import UnitOfWork
@@ -49,6 +53,10 @@ class ServiceContainer:
     intelligence: IntelligenceService
     connections: ConnectionService
     tunnel: TunnelService
+    awareness: AwarenessService
+    shared_context: SharedContextWindowService
+    web_chats: WebChatService
+    orchestrator: OrchestratorService
     server_manager: LocalSurrealManager | None = None
 
     def uow(self) -> UnitOfWork:
@@ -58,6 +66,8 @@ class ServiceContainer:
         return self.surreal_db.health_check()
 
     def close(self) -> None:
+        self.shared_context.close()
+        self.awareness.close()
         self.surreal_db.close()
 
 
@@ -98,6 +108,10 @@ def build_container(
     project_service = ProjectService(uow_factory)
 
     auth_service = AuthService(uow_factory)
+    tunnel_service = TunnelService(settings, active_surreal)
+    awareness_service = AwarenessService(settings, active_surreal)
+    shared_ctx_service = SharedContextWindowService(settings, active_surreal)
+    web_chat_service = WebChatService(settings, active_surreal, shared_ctx_service)
     return ServiceContainer(
         settings=settings,
         surreal_db=active_surreal,
@@ -113,6 +127,17 @@ def build_container(
         coordination=CoordinationService(uow_factory),
         intelligence=IntelligenceService(uow_factory),
         connections=ConnectionService(settings, active_surreal, auth_service, uow_factory),
-        tunnel=TunnelService(settings, active_surreal),
+        tunnel=tunnel_service,
+        awareness=awareness_service,
+        shared_context=shared_ctx_service,
+        web_chats=web_chat_service,
+        orchestrator=OrchestratorService(
+            settings,
+            active_surreal,
+            web_chat_service,
+            shared_ctx_service,
+            awareness_service,
+            tunnel_service,
+        ),
         server_manager=manager,
     )

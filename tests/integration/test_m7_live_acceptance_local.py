@@ -173,7 +173,7 @@ async def test_local_m7_tool_discovery_schema_and_read_write_audit_integrity(
                 # G4 local: schema validity & zero secret/path leakage
                 listed = await session.list_tools()
                 names = [t.name for t in listed.tools]
-                assert len(names) == 53
+                assert len(names) == 75
                 assert "sync_trigger" not in names
                 assert "decision_list" in names
                 assert "shell_exec" not in names
@@ -526,7 +526,7 @@ async def test_local_m7_stdio_works_without_tunnel_and_matches_http_state(
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             tools = await session.list_tools()
-            assert len(tools.tools) == 53
+            assert len(tools.tools) == 75
             assert any(t.name == "decision_list" for t in tools.tools)
             assert not any(t.name == "sync_trigger" for t in tools.tools)
 

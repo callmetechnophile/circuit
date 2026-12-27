@@ -18,6 +18,13 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
+from adapters.github.gh_cli import GitHubCliAdapter
+from ecb.awareness.models import (
+    AgentRegisterInput,
+    AgentStatus,
+    FindingPublishInput,
+    ProgressPublishInput,
+)
 from ecb.backup.conversation_backup import (
     CIRCUIT_BACKUPS_FOLDER,
     backup_conversation_to_gdrive,
@@ -202,6 +209,28 @@ def create_mcp_server(
             "local SurrealDB, and upload it directly using your client's Google Drive tool "
             "(Antigravity: bare `gdrive mutate upload`; Web: Drive connector) as "
             "`<YYYYMMDDTHHMMSSZ>_<compressed-chat-name>.json`. "
+            "(5) When the user writes 'CIRCUIT connect web' (or typo 'CIRUIT connect web'), "
+            "immediately call `connect_web(...)` (ordinary project-scoped access, NOT "
+            "admin-only). It verifies SurrealDB + Redis + GitHub branch HEAD, mints or reuses "
+            "a persistent `chat_...` hash, and returns `retrieve_command` "
+            "('CIRCUIT retrieve chat_...'). "
+            "(6) When the user writes 'CIRCUIT retrieve <chat-id>' OR pastes a bare 'chat_...' "
+            "hash (or typo 'CIRUIT retrieve ...'), immediately call "
+            "`retrieve_chat(chat_id=...)` (ordinary project-scoped access, NOT admin-only "
+            "`backup_list` and NOT `context_search`). Do NOT ask the user to repeat instructions: "
+            "follow the returned `autonomous_directive`, match your platform to `pinned.roles`, "
+            "immediately execute your stage if its prerequisite stage is complete, and publish "
+            "your output back with `context_window_append(project_id=..., chat_id=..., "
+            "pinned_updates=...)`. "
+            "(7) When the user writes 'CIRCUIT delete <chat-id>', call "
+            "`delete_chat(chat_id=...)` to soft-delete that persistent `chat_...` ID and "
+            "purge its Redis cache. "
+            "(8) GENERAL ALL-PROJECT ORCHESTRATOR: When the user writes 'CIRCUIT start' (or "
+            "begins a new multi-account project), call `orchestrator_start(...)`. It discovers "
+            "connected accounts, verifies SurrealDB + Redis + optional GitHub, and returns "
+            "`ask_user_prompt`. ASK THE USER to assign each connected account either a `work` "
+            "job or `idle`, then call `orchestrator_assign(...)`. Once running, accounts advance "
+            "autonomously via `orchestrator_tick` -> execute -> `orchestrator_complete`. "
             "Frozen decisions and specifications are immutable and require explicit supersession. "
             "Cloud database sync is retired; local persistent SurrealDB is the sole authority."
         ),
@@ -1401,6 +1430,550 @@ def create_mcp_server(
             _resolve_caller,
             _run,
             project_id=project_id,
+        )
+
+    # ------------------------------------------------------------------
+    # Multi-Agent Awareness Layer V0.1 tools (7 new tools -> 60 total)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def agent_register(
+        project_id: str,
+        agent_id: str,
+        display_name: str,
+        provider: str = "unknown",
+        model_label: str = "",
+        role: str = "agent",
+        capabilities: list[str] | None = None,
+        session_id: str | None = None,
+        permissions: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Register a project-scoped agent identity (distinct from transport session_id)."""
+        payload = AgentRegisterInput(
+            project_id=project_id,
+            agent_id=agent_id,
+            display_name=display_name,
+            provider=provider,
+            model_label=model_label,
+            role=role,
+            capabilities=capabilities or [],
+            session_id=session_id,
+            permissions=permissions or [],
+            metadata=metadata or {},
+        )
+        return _execute_tool(
+            "agent_register",
+            _resolve_caller,
+            lambda c: container.awareness.register_agent(c, payload),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def agent_heartbeat(
+        project_id: str,
+        agent_id: str,
+        session_id: str | None = None,
+        ttl_seconds: int | None = None,
+    ) -> dict[str, Any]:
+        """Refresh advisory Redis TTL presence without changing durable task status."""
+        return _execute_tool(
+            "agent_heartbeat",
+            _resolve_caller,
+            lambda c: container.awareness.heartbeat_agent(
+                c,
+                project_id=project_id,
+                agent_id=agent_id,
+                session_id=session_id,
+                ttl_seconds=ttl_seconds,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def agent_list(project_id: str) -> dict[str, Any]:
+        """List registered project agents with live/stale presence and durable progress."""
+        return _execute_tool(
+            "agent_list",
+            _resolve_caller,
+            lambda c: {"agents": container.awareness.list_agents(c, project_id)},
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def agent_progress_publish(
+        project_id: str,
+        agent_id: str,
+        status: str,
+        task_id: str | None = None,
+        summary: str = "",
+        current_activity: str = "",
+        blocker: str | None = None,
+        artifacts: list[str] | None = None,
+        correlation_id: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Publish durable self-reported agent status/progress to SurrealDB + Redis Streams."""
+        payload = ProgressPublishInput(
+            project_id=project_id,
+            agent_id=agent_id,
+            status=AgentStatus(status),
+            task_id=task_id,
+            summary=summary,
+            current_activity=current_activity,
+            blocker=blocker,
+            artifacts=artifacts or [],
+            correlation_id=correlation_id,
+            idempotency_key=idempotency_key,
+        )
+        return _execute_tool(
+            "agent_progress_publish",
+            _resolve_caller,
+            lambda c: container.awareness.publish_progress(c, payload),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def agent_finding_publish(
+        project_id: str,
+        agent_id: str,
+        topic: str,
+        summary: str,
+        evidence_refs: list[str] | None = None,
+        confidence: str = "reported",
+        correlation_id: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Publish an append-only attributed finding (conflicting findings remain separate)."""
+        payload = FindingPublishInput(
+            project_id=project_id,
+            agent_id=agent_id,
+            topic=topic,
+            summary=summary,
+            evidence_refs=evidence_refs or [],
+            confidence=confidence,
+            correlation_id=correlation_id,
+            idempotency_key=idempotency_key,
+        )
+        return _execute_tool(
+            "agent_finding_publish",
+            _resolve_caller,
+            lambda c: container.awareness.publish_finding(c, payload),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def awareness_snapshot(
+        project_id: str, findings_limit: int = 20
+    ) -> dict[str, Any]:
+        """Retrieve consolidated snapshot of peers, tasks, progress, findings, blockers & cursor."""
+        return _execute_tool(
+            "awareness_snapshot",
+            _resolve_caller,
+            lambda c: container.awareness.get_snapshot(
+                c, project_id, findings_limit=findings_limit
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def awareness_events_replay(
+        project_id: str,
+        after_cursor: int = 0,
+        limit: int = 100,
+        seen_event_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Replay ordered awareness events from cursor (Redis Streams with SurrealDB fallback)."""
+        return _execute_tool(
+            "awareness_events_replay",
+            _resolve_caller,
+            lambda c: container.awareness.replay_events(
+                c,
+                project_id,
+                after_cursor=after_cursor,
+                limit=limit,
+                seen_event_ids=seen_event_ids,
+            ),
+            project_id=project_id,
+        )
+
+    # ------------------------------------------------------------------
+    # Shared Live Context Window in Redis (3 new tools -> 63 total)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def context_window_append(
+        project_id: str,
+        agent_id: str,
+        content: str,
+        role: str = "assistant",
+        provider: str = "unknown",
+        pinned_updates: dict[str, Any] | None = None,
+        summary_update: str | None = None,
+        idempotency_key: str | None = None,
+        chat_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Append a redacted turn to the shared Redis context window (mirrored in SurrealDB)."""
+        def _run(c: CallerContext) -> dict[str, Any]:
+            res = container.shared_context.append_turn(
+                c,
+                project_id=project_id,
+                agent_id=agent_id,
+                role=role,
+                content=content,
+                provider=provider,
+                pinned_updates=pinned_updates,
+                summary_update=summary_update,
+                idempotency_key=idempotency_key,
+                chat_id=chat_id,
+            )
+            if chat_id and pinned_updates:
+                container.web_chats.merge_pinned(
+                    c, chat_id=chat_id, pinned_updates=pinned_updates
+                )
+            return res
+
+        return _execute_tool(
+            "context_window_append",
+            _resolve_caller,
+            _run,
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def context_window_get(
+        project_id: str,
+        since_seq: int = 0,
+        max_tokens: int | None = None,
+        include_pinned: bool | None = None,
+        include_summary: bool | None = None,
+        known_pinned_version: int | None = None,
+        known_summary_version: int | None = None,
+    ) -> dict[str, Any]:
+        """Read token-budgeted shared Redis context (delta-only when since_seq > 0)."""
+        return _execute_tool(
+            "context_window_get",
+            _resolve_caller,
+            lambda c: container.shared_context.get_window(
+                c,
+                project_id,
+                since_seq=since_seq,
+                max_tokens=max_tokens,
+                include_pinned=include_pinned,
+                include_summary=include_summary,
+                known_pinned_version=known_pinned_version,
+                known_summary_version=known_summary_version,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def context_window_compact(
+        project_id: str,
+        new_summary: str,
+        keep_last_n: int | None = None,
+    ) -> dict[str, Any]:
+        """Compact older turns into the rolling summary and trim the hot Redis window."""
+        return _execute_tool(
+            "context_window_compact",
+            _resolve_caller,
+            lambda c: container.shared_context.compact(
+                c,
+                project_id=project_id,
+                new_summary=new_summary,
+                keep_last_n=keep_last_n,
+            ),
+            project_id=project_id,
+        )
+
+    # ------------------------------------------------------------------
+    # Read-Only GitHub CLI (`gh`) MCP tools (5 new tools -> 68 total)
+    # ------------------------------------------------------------------
+
+    _gh_cli = GitHubCliAdapter()
+
+    def _resolve_project_repo(caller: CallerContext, project_id: str) -> str:
+        proj = container.projects.get(caller, project_id)
+        repo = proj.repo_url or container.settings.github_repo
+        return str(repo or "")
+
+    @mcp.tool()
+    def github_status(
+        project_id: str,
+        branch: str | None = None,
+        sync_to_window: bool = True,
+        run_limit: int = 5,
+    ) -> dict[str, Any]:
+        """Verify live branch HEAD via ref lookup + PR/CI facts and sync to Redis window."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            repo = _resolve_project_repo(c, project_id)
+            st = _gh_cli.repo_status(repo, branch=branch, run_limit=run_limit)
+            if sync_to_window:
+                # Always write branch/head_sha/head_status/fetched_at together (even if unknown!)
+                # so stale prior SHAs are never silently preserved on failed/deleted branches.
+                pinned_update: dict[str, Any] = {
+                    "github_state": st,
+                    "head_sha": st.get("head_sha"),
+                    "branch": st.get("branch"),
+                }
+                container.shared_context.append_turn(
+                    c,
+                    project_id=project_id,
+                    agent_id="github-cli",
+                    provider="github",
+                    role="system",
+                    content=(
+                        f"GitHub sync: {st.get('repo')} branch={st.get('branch')} "
+                        f"head={st.get('head_sha') or 'UNKNOWN'} "
+                        f"head_status={st.get('head_status')} "
+                        f"open_prs={st.get('open_pr_count')} runs={len(st.get('recent_runs', []))}"
+                    ),
+                    pinned_updates=pinned_update,
+                )
+            return st
+
+        return _execute_tool("github_status", _resolve_caller, _run, project_id=project_id)
+
+    @mcp.tool()
+    def github_prs(
+        project_id: str, state: str = "open", limit: int = 10
+    ) -> dict[str, Any]:
+        """List pull requests for the project's GitHub repository via read-only `gh`."""
+        return _execute_tool(
+            "github_prs",
+            _resolve_caller,
+            lambda c: _gh_cli.prs(_resolve_project_repo(c, project_id), state=state, limit=limit),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def github_ci_runs(
+        project_id: str, branch: str | None = None, limit: int = 10
+    ) -> dict[str, Any]:
+        """List GitHub Actions workflow runs for the project's repository via read-only `gh`."""
+        return _execute_tool(
+            "github_ci_runs",
+            _resolve_caller,
+            lambda c: _gh_cli.ci_runs(
+                _resolve_project_repo(c, project_id), branch=branch, limit=limit
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def github_ci_logs(
+        project_id: str, run_id: int, max_chars: int = 4000
+    ) -> dict[str, Any]:
+        """Fetch redacted, truncated failed-step logs for a GitHub Actions run via `gh`."""
+        return _execute_tool(
+            "github_ci_logs",
+            _resolve_caller,
+            lambda c: _gh_cli.ci_logs(
+                _resolve_project_repo(c, project_id), run_id, max_chars=max_chars
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def github_issues(
+        project_id: str, state: str = "open", limit: int = 15
+    ) -> dict[str, Any]:
+        """List issues for the project's GitHub repository via read-only `gh`."""
+        return _execute_tool(
+            "github_issues",
+            _resolve_caller,
+            lambda c: _gh_cli.issues(
+                _resolve_project_repo(c, project_id), state=state, limit=limit
+            ),
+            project_id=project_id,
+        )
+
+    # ------------------------------------------------------------------
+    # Persistent Web Chat Mesh (`connect web` / `retrieve <chat-id>`) -> 71 total
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def connect_web(
+        project_id: str | None = None,
+        branch: str | None = None,
+        title: str = "Shared web session",
+        agent_id: str | None = None,
+        provider: str = "web",
+        chat_id: str | None = None,
+        new_chat: bool = False,
+    ) -> dict[str, Any]:
+        """TRIGGER: 'CIRCUIT connect web'. Link DB + Redis + GitHub; mint/reuse chat_id."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            target_pid = project_id
+            if not target_pid:
+                active = [p for p in container.projects.list_projects(c) if not p.is_archived]
+                if not active:
+                    raise ToolError("No active CIRCUIT project available for this client.")
+                target_pid = active[0].id
+            repo = _resolve_project_repo(c, target_pid)
+            return container.web_chats.connect_web(
+                c,
+                project_id=target_pid,
+                repo=repo or None,
+                branch=branch,
+                title=title,
+                agent_id=agent_id,
+                provider=provider,
+                chat_id=chat_id,
+                new_chat=new_chat,
+            )
+
+        return _execute_tool(
+            "connect_web",
+            _resolve_caller,
+            _run,
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def retrieve_chat(
+        chat_id: str,
+        since_seq: int = 0,
+        max_tokens: int | None = None,
+        refresh_github: bool = False,
+        agent_id: str | None = None,
+        provider: str = "web",
+        include_pinned: bool | None = None,
+        include_summary: bool | None = None,
+    ) -> dict[str, Any]:
+        """TRIGGER: 'CIRCUIT retrieve <chat-id>'. Restore earlier web chat from Redis/SurrealDB."""
+        return _execute_tool(
+            "retrieve_chat",
+            _resolve_caller,
+            lambda c: container.web_chats.retrieve_chat(
+                c,
+                chat_id=chat_id,
+                since_seq=since_seq,
+                max_tokens=max_tokens,
+                refresh_github=refresh_github,
+                agent_id=agent_id,
+                provider=provider,
+                include_pinned=include_pinned,
+                include_summary=include_summary,
+            ),
+        )
+
+    @mcp.tool()
+    def delete_chat(chat_id: str) -> dict[str, Any]:
+        """TRIGGER: 'CIRCUIT delete <chat-id>'. Soft-delete persistent chat_id and purge Redis."""
+        return _execute_tool(
+            "delete_chat",
+            _resolve_caller,
+            lambda c: container.web_chats.delete_chat(c, chat_id=chat_id),
+        )
+
+    # ------------------------------------------------------------------
+    # General All-Project Autonomous Orchestrator (4 tools -> 75 total)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def orchestrator_start(
+        project_id: str | None = None,
+        branch: str | None = None,
+        chat_id: str | None = None,
+        title: str = "CIRCUIT orchestrated session",
+        new_chat: bool = False,
+        include_github: bool = True,
+        max_iterations: int = 10,
+    ) -> dict[str, Any]:
+        """TRIGGER: 'CIRCUIT start'. Check accounts, SurrealDB & Redis; ask user to assign jobs."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            target_pid = project_id
+            if not target_pid:
+                active = [p for p in container.projects.list_projects(c) if not p.is_archived]
+                if not active:
+                    raise ToolError("No active CIRCUIT project available for this client.")
+                target_pid = active[0].id
+            repo = _resolve_project_repo(c, target_pid) if include_github else ""
+            return container.orchestrator.start(
+                c,
+                project_id=target_pid,
+                repo=repo or None,
+                branch=branch,
+                chat_id=chat_id,
+                title=title,
+                new_chat=new_chat,
+                include_github=include_github,
+                max_iterations=max_iterations,
+            )
+
+        return _execute_tool(
+            "orchestrator_start",
+            _resolve_caller,
+            _run,
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def orchestrator_assign(
+        chat_id: str,
+        assignments: dict[str, dict[str, Any]],
+        execution_mode: str = "sequential",
+    ) -> dict[str, Any]:
+        """Assign each connected account mode='work' (with job) or mode='idle' to start loop."""
+        return _execute_tool(
+            "orchestrator_assign",
+            _resolve_caller,
+            lambda c: container.orchestrator.assign(
+                c,
+                chat_id=chat_id,
+                assignments=assignments,
+                execution_mode=execution_mode,
+            ),
+        )
+
+    @mcp.tool()
+    def orchestrator_tick(
+        chat_id: str,
+        agent_id: str | None = None,
+        provider: str = "web",
+        claim: bool = True,
+    ) -> dict[str, Any]:
+        """Check next autonomous action (STAY_IDLE/WAIT/EXECUTE_JOB/COMPLETE) for an account."""
+        return _execute_tool(
+            "orchestrator_tick",
+            _resolve_caller,
+            lambda c: container.orchestrator.tick(
+                c,
+                chat_id=chat_id,
+                agent_id=agent_id,
+                provider=provider,
+                claim=claim,
+            ),
+        )
+
+    @mcp.tool()
+    def orchestrator_complete(
+        chat_id: str,
+        agent_id: str,
+        content: str,
+        status: str = "DONE",
+        error: str | None = None,
+        provider: str = "web",
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Record completed/failed job output and unlock downstream dependent accounts."""
+        return _execute_tool(
+            "orchestrator_complete",
+            _resolve_caller,
+            lambda c: container.orchestrator.complete(
+                c,
+                chat_id=chat_id,
+                agent_id=agent_id,
+                content=content,
+                status=status,
+                error=error,
+                provider=provider,
+                idempotency_key=idempotency_key,
+            ),
         )
 
     # ------------------------------------------------------------------
