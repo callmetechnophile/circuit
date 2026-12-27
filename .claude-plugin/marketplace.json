@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "circuit-marketplace",
+  "version": "1.0.0",
+  "description": "Official CIRCUIT plugin marketplace — connect web AI agents to local IDEs via MCP.",
+  "owner": {
+    "name": "callmetechnophile",
+    "url": "https://github.com/callmetechnophile/circuit"
+  },
+  "plugins": [
+    {
+      "name": "circuit",
+      "description": "CIRCUIT — Connect web AI agents to local IDEs and engineering development environments.",
+      "version": "1.0.0",
+      "author": {
+        "name": "callmetechnophile",
+        "url": "https://github.com/callmetechnophile/circuit"
+      },
+      "homepage": "https://github.com/callmetechnophile/circuit",
+      "repository": "https://github.com/callmetechnophile/circuit",
+      "license": "MIT",
+      "category": "developer-tools",
+      "keywords": [
+        "circuit",
+        "mcp",
+        "ide-bridge",
+        "streamable-http",
+        "oauth2",
+        "surrealdb",
+        "engineering-context"
+      ],
+      "source": "./plugin"
+    }
+  ]
+}
