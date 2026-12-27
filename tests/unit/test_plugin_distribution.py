@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 def test_plugin_and_marketplace_manifests_valid_and_secret_free() -> None:
     meta = validate_distribution(REPO_ROOT)
     assert meta["name"] == "circuit"
-    assert meta["version"] == "1.0.0"
+    assert meta["version"] == "1.1.0"
     assert meta["has_remote_mcp"] is False
 
     # Verify marketplace source matches plugin/ and omits dangling mcp ref
