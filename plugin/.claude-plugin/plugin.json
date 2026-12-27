@@ -1,0 +1,21 @@
+{
+  "name": "circuit",
+  "version": "1.0.0",
+  "description": "CIRCUIT — Connect web AI agents to local IDEs and engineering development environments.",
+  "author": {
+    "name": "callmetechnophile",
+    "url": "https://github.com/callmetechnophile/circuit"
+  },
+  "homepage": "https://github.com/callmetechnophile/circuit",
+  "repository": "https://github.com/callmetechnophile/circuit",
+  "license": "MIT",
+  "keywords": [
+    "circuit",
+    "mcp",
+    "ide-bridge",
+    "streamable-http",
+    "oauth2",
+    "surrealdb",
+    "engineering-context"
+  ]
+}
