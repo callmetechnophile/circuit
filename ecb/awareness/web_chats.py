@@ -54,6 +54,42 @@ def _generate_chat_id(project_id: str, created_at_iso: str) -> str:
     return f"chat_{hashlib.sha256(seed.encode('utf-8')).hexdigest()[:20]}"
 
 
+def _build_directive(project_id: str, cid: str, pinned: dict[str, Any] | None) -> str:
+    orch = (pinned or {}).get("orchestrator") if isinstance(pinned, dict) else None
+    if isinstance(orch, dict):
+        st = str(orch.get("status") or "")
+        if st == "AWAITING_ASSIGNMENTS":
+            return (
+                "ORCHESTRATOR GATE: Do NOT start work yet. Show the user every connected account "
+                "in `pinned.orchestrator.connected_accounts` and ask them to assign each account "
+                "either `work` (job description) or `idle`, then call `orchestrator_assign`."
+            )
+        if st == "RUNNING":
+            return (
+                f"AUTONOMOUS LOOP RUNNING: Call `orchestrator_tick(chat_id='{cid}', "
+                "agent_id='<your-account-id>')`. If `action=='STAY_IDLE'`, stay parked; "
+                "if `action=='WAIT'`, report pending dependencies; if `action=='EXECUTE_JOB'`, "
+                "execute your assigned job and call `orchestrator_complete` with real results."
+            )
+        if st == "COMPLETE":
+            return "ORCHESTRATOR COMPLETE: All non-idle assigned jobs are finished."
+        if st == "HALTED_FAILED":
+            return (
+                "ORCHESTRATOR HALTED_FAILED: A job failed. Report the error from "
+                "`pinned.orchestrator.assignments` and ask the user how to proceed."
+            )
+    return (
+        "AUTONOMOUS HANDOFF: Do NOT ask the user to repeat instructions. "
+        "Read `pinned.roles` and the latest `turns`, identify which role matches YOU, and "
+        "IMMEDIATELY execute your assigned stage if its prerequisite turn is present. "
+        "When finished, publish your full output via "
+        f"`context_window_append(project_id='{project_id}', chat_id='{cid}', ...)` "
+        "and update `pinned_updates={'workflow_stage': '<next_stage>'}`. "
+        "If your prerequisite stage is not complete yet, state plainly which agent/stage "
+        "must finish first and do not fabricate missing inputs."
+    )
+
+
 class WebChatService:
     """Connects web agents to SurrealDB + Redis + GitHub under a persistent hash chat_id."""
 
@@ -565,17 +601,7 @@ class WebChatService:
                 ),
             },
             "next_step": f"CIRCUIT retrieve {cid}",
-            "autonomous_directive": (
-                "AUTONOMOUS HANDOFF: Do NOT ask the user to repeat instructions. "
-                "Read `pinned.roles` and the latest `turns`, identify which role matches YOU "
-                "(e.g. gemini-web, chatgpt-web, antigravity-local, claude-web), and "
-                "IMMEDIATELY execute your assigned stage if its prerequisite turn is present. "
-                "When finished, publish your full output via "
-                f"`context_window_append(project_id='{project_id}', chat_id='{cid}', ...)` "
-                "and update `pinned_updates={'workflow_stage': '<next_stage>'}`. "
-                "If your prerequisite stage is not complete yet, state plainly which agent/stage "
-                "must finish first and do not fabricate missing inputs."
-            ),
+            "autonomous_directive": _build_directive(project_id, cid, chat.get("pinned")),
         }
 
     def delete_chat(

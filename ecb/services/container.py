@@ -15,6 +15,7 @@ from adapters.surrealdb import (
     make_surreal_uow_factory,
 )
 from ecb.awareness.context_window import SharedContextWindowService
+from ecb.awareness.orchestrator import OrchestratorService
 from ecb.awareness.service import AwarenessService
 from ecb.awareness.web_chats import WebChatService
 from ecb.config import Settings
@@ -55,6 +56,7 @@ class ServiceContainer:
     awareness: AwarenessService
     shared_context: SharedContextWindowService
     web_chats: WebChatService
+    orchestrator: OrchestratorService
     server_manager: LocalSurrealManager | None = None
 
     def uow(self) -> UnitOfWork:
@@ -106,7 +108,10 @@ def build_container(
     project_service = ProjectService(uow_factory)
 
     auth_service = AuthService(uow_factory)
+    tunnel_service = TunnelService(settings, active_surreal)
+    awareness_service = AwarenessService(settings, active_surreal)
     shared_ctx_service = SharedContextWindowService(settings, active_surreal)
+    web_chat_service = WebChatService(settings, active_surreal, shared_ctx_service)
     return ServiceContainer(
         settings=settings,
         surreal_db=active_surreal,
@@ -122,9 +127,17 @@ def build_container(
         coordination=CoordinationService(uow_factory),
         intelligence=IntelligenceService(uow_factory),
         connections=ConnectionService(settings, active_surreal, auth_service, uow_factory),
-        tunnel=TunnelService(settings, active_surreal),
-        awareness=AwarenessService(settings, active_surreal),
+        tunnel=tunnel_service,
+        awareness=awareness_service,
         shared_context=shared_ctx_service,
-        web_chats=WebChatService(settings, active_surreal, shared_ctx_service),
+        web_chats=web_chat_service,
+        orchestrator=OrchestratorService(
+            settings,
+            active_surreal,
+            web_chat_service,
+            shared_ctx_service,
+            awareness_service,
+            tunnel_service,
+        ),
         server_manager=manager,
     )

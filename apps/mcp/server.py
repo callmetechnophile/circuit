@@ -225,6 +225,12 @@ def create_mcp_server(
             "(7) When the user writes 'CIRCUIT delete <chat-id>', call "
             "`delete_chat(chat_id=...)` to soft-delete that persistent `chat_...` ID and "
             "purge its Redis cache. "
+            "(8) GENERAL ALL-PROJECT ORCHESTRATOR: When the user writes 'CIRCUIT start' (or "
+            "begins a new multi-account project), call `orchestrator_start(...)`. It discovers "
+            "connected accounts, verifies SurrealDB + Redis + optional GitHub, and returns "
+            "`ask_user_prompt`. ASK THE USER to assign each connected account either a `work` "
+            "job or `idle`, then call `orchestrator_assign(...)`. Once running, accounts advance "
+            "autonomously via `orchestrator_tick` -> execute -> `orchestrator_complete`. "
             "Frozen decisions and specifications are immutable and require explicit supersession. "
             "Cloud database sync is retired; local persistent SurrealDB is the sole authority."
         ),
@@ -1861,6 +1867,113 @@ def create_mcp_server(
             "delete_chat",
             _resolve_caller,
             lambda c: container.web_chats.delete_chat(c, chat_id=chat_id),
+        )
+
+    # ------------------------------------------------------------------
+    # General All-Project Autonomous Orchestrator (4 tools -> 75 total)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def orchestrator_start(
+        project_id: str | None = None,
+        branch: str | None = None,
+        chat_id: str | None = None,
+        title: str = "CIRCUIT orchestrated session",
+        new_chat: bool = False,
+        include_github: bool = True,
+        max_iterations: int = 10,
+    ) -> dict[str, Any]:
+        """TRIGGER: 'CIRCUIT start'. Check accounts, SurrealDB & Redis; ask user to assign jobs."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            target_pid = project_id
+            if not target_pid:
+                active = [p for p in container.projects.list_projects(c) if not p.is_archived]
+                if not active:
+                    raise ToolError("No active CIRCUIT project available for this client.")
+                target_pid = active[0].id
+            repo = _resolve_project_repo(c, target_pid) if include_github else ""
+            return container.orchestrator.start(
+                c,
+                project_id=target_pid,
+                repo=repo or None,
+                branch=branch,
+                chat_id=chat_id,
+                title=title,
+                new_chat=new_chat,
+                include_github=include_github,
+                max_iterations=max_iterations,
+            )
+
+        return _execute_tool(
+            "orchestrator_start",
+            _resolve_caller,
+            _run,
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def orchestrator_assign(
+        chat_id: str,
+        assignments: dict[str, dict[str, Any]],
+        execution_mode: str = "sequential",
+    ) -> dict[str, Any]:
+        """Assign each connected account mode='work' (with job) or mode='idle' to start loop."""
+        return _execute_tool(
+            "orchestrator_assign",
+            _resolve_caller,
+            lambda c: container.orchestrator.assign(
+                c,
+                chat_id=chat_id,
+                assignments=assignments,
+                execution_mode=execution_mode,
+            ),
+        )
+
+    @mcp.tool()
+    def orchestrator_tick(
+        chat_id: str,
+        agent_id: str | None = None,
+        provider: str = "web",
+        claim: bool = True,
+    ) -> dict[str, Any]:
+        """Check next autonomous action (STAY_IDLE/WAIT/EXECUTE_JOB/COMPLETE) for an account."""
+        return _execute_tool(
+            "orchestrator_tick",
+            _resolve_caller,
+            lambda c: container.orchestrator.tick(
+                c,
+                chat_id=chat_id,
+                agent_id=agent_id,
+                provider=provider,
+                claim=claim,
+            ),
+        )
+
+    @mcp.tool()
+    def orchestrator_complete(
+        chat_id: str,
+        agent_id: str,
+        content: str,
+        status: str = "DONE",
+        error: str | None = None,
+        provider: str = "web",
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Record completed/failed job output and unlock downstream dependent accounts."""
+        return _execute_tool(
+            "orchestrator_complete",
+            _resolve_caller,
+            lambda c: container.orchestrator.complete(
+                c,
+                chat_id=chat_id,
+                agent_id=agent_id,
+                content=content,
+                status=status,
+                error=error,
+                provider=provider,
+                idempotency_key=idempotency_key,
+            ),
         )
 
     # ------------------------------------------------------------------
