@@ -1,7 +1,9 @@
 {
   "name": "circuit",
+  "displayName": "CIRCUIT",
   "version": "1.0.0",
   "description": "CIRCUIT — Connect web AI agents to local IDEs and engineering development environments.",
+  "icon": "./assets/circuit-logo.png",
   "author": {
     "name": "callmetechnophile",
     "url": "https://github.com/callmetechnophile/circuit"
