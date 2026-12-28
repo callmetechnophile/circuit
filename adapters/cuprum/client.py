@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import shutil
+import socket
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -337,10 +338,11 @@ class CuprumMcpClient:
         }
 
     def emit_event(self, subject: str, payload: dict[str, Any]) -> bool:
-        """NATS JetStream event publish hook (NOT IMPLEMENTED; always returns False).
+        """Publish a redacted JSON event to loopback NATS using the core TCP `PUB` protocol.
 
-        Validates subject prefixes and redacts payloads defensively, but does NOT claim
-        remote delivery until a real async JetStream publisher is implemented.
+        Matches Cuprum's `event_bus.rs` wire framing (`PUB <subject> <len>\\r\\n<json>\\r\\n`)
+        with zero hard dependency on `nats-py`. Rejects non-loopback `cuprum_nats_url` and
+        unapproved subject prefixes; returns `False` when disabled or unreachable.
         """
         if not self._settings.cuprum_nats_enabled:
             return False
@@ -349,8 +351,39 @@ class CuprumMcpClient:
         ):
             _logger.warning("Refusing unapproved NATS subject prefix: %s", subject)
             return False
-        _ = bound_and_redact(payload, max_bytes=4096)
-        _logger.debug(
-            "Cuprum NATS publish hook is not implemented; dropping event for %s.", subject
+        parsed = urlparse(self._settings.cuprum_nats_url.strip())
+        host = parsed.hostname or ""
+        if parsed.scheme not in ("nats", "tcp") or host not in _LOOPBACK_HOSTS:
+            _logger.warning(
+                "Refusing non-loopback or invalid cuprum_nats_url: %s",
+                self._settings.cuprum_nats_url,
+            )
+            return False
+        port = parsed.port or 4222
+        body = json.dumps(
+            {
+                "subject": subject,
+                "source": "circuit",
+                "payload": bound_and_redact(payload, max_bytes=4096),
+            },
+            separators=(",", ":"),
+            default=str,
+        ).encode("utf-8")
+        frame = (
+            b'CONNECT {"verbose":false,"pedantic":false}\r\n'
+            + f"PUB {subject} {len(body)}\r\n".encode("ascii")
+            + body
+            + b"\r\nPING\r\n"
         )
-        return False
+        timeout = min(max(self._settings.cuprum_timeout_seconds, 0.2), 5.0)
+        try:
+            with socket.create_connection((host, port), timeout=timeout) as sock:
+                sock.settimeout(timeout)
+                # Read initial INFO line (or tolerate immediate EOF on minimal receivers)
+                _ = sock.recv(4096)
+                sock.sendall(frame)
+                resp = sock.recv(1024)
+            return b"PONG" in resp or b"-ERR" not in resp
+        except OSError as exc:
+            _logger.debug("NATS publish to %s:%s failed: %s", host, port, type(exc).__name__)
+            return False

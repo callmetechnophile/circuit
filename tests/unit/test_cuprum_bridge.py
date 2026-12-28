@@ -440,7 +440,62 @@ def test_secret_redaction_output_bounding_and_offline_degradation() -> None:
     assert r2["available"] is False and r2["status"] == "DEGRADED_UNAVAILABLE"
     r3 = client.fetch_metrics()
     assert r3["available"] is False and r3["status"] == "DEGRADED_UNAVAILABLE"
+    # Offline NATS returns False; live loopback TCP receiver gets redacted PUB frame
     assert client.emit_event("cuprum.jobs.submitted", {"a": 1}) is False
+
+    import socket as _sock
+    import threading as _thr
+
+    received: list[bytes] = []
+    srv = _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    srv_port = srv.getsockname()[1]
+
+    def _accept() -> None:
+        conn, _ = srv.accept()
+        with conn:
+            conn.settimeout(2.0)
+            conn.sendall(b'INFO {"server_id":"test"}\r\n')
+            data = conn.recv(4096)
+            received.append(data)
+            conn.sendall(b"PONG\r\n")
+
+    t = _thr.Thread(target=_accept, daemon=True)
+    t.start()
+    try:
+        nats_cfg = cfg.model_copy(
+            update={
+                "cuprum_nats_enabled": True,
+                "cuprum_nats_url": f"nats://127.0.0.1:{srv_port}",
+            }
+        )
+        nats_client = CuprumMcpClient(nats_cfg)
+        assert nats_client.emit_event("evil.subject", {"a": 1}) is False
+        assert (
+            nats_client.emit_event(
+                "cuprum.jobs.submitted",
+                {"job": "1.pbs", "api_key": "sk-proj-NATSECRET1234567890"},
+            )
+            is True
+        )
+        t.join(timeout=2.0)
+    finally:
+        srv.close()
+    assert received, "Expected TCP PUB frame from emit_event"
+    wire = received[0].decode("utf-8")
+    assert "PUB cuprum.jobs.submitted " in wire
+    assert "sk-proj-" not in wire
+    # Non-loopback NATS rejected
+    bad_nats = CuprumMcpClient(
+        cfg.model_copy(
+            update={
+                "cuprum_nats_enabled": True,
+                "cuprum_nats_url": "nats://example.com:4222",
+            }
+        )
+    )
+    assert bad_nats.emit_event("cuprum.jobs.submitted", {"a": 1}) is False
 
 
 def test_orchestrate_workflow_parallel_max_iterations_and_failed_halt() -> None:
