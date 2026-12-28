@@ -16,8 +16,6 @@ from ecb.domain.models import ProjectCreate
 from ecb.security.context import CallerContext
 from ecb.services.container import build_container
 
-pytestmark = [pytest.mark.surrealdb]
-
 _DIGEST = "sha256:" + ("c" * 64)
 
 
@@ -51,6 +49,7 @@ class _StubClient:
         return False
 
 
+@pytest.mark.surrealdb
 @pytest.mark.asyncio
 async def test_mcp_exposes_all_16_cuprum_tools_and_logs_provenance(
     surreal_settings: Settings, admin_caller: CallerContext
@@ -128,9 +127,99 @@ async def test_mcp_exposes_all_16_cuprum_tools_and_logs_provenance(
         svc.close()
 
 
-@pytest.mark.skipif(
-    shutil.which("cuprum_mcp") is None,
-    reason="cuprum_mcp binary not installed locally (live HPC test NOT TESTED)",
-)
-def test_live_cuprum_mcp_binary_smoke() -> None:
-    pytest.skip("Requires configured ECB_CUPRUM_MCP_DB_PATH, CLUSTER_ID, and CLIENT_ID.")
+def test_live_cuprum_mcp_binary_smoke(tmp_path: Any) -> None:
+    """Real cross-process test against the compiled `cuprum_mcp` binary (no mocks)."""
+    import json
+    import os
+    import sqlite3
+    import subprocess
+    import uuid
+    from pathlib import Path
+
+    env_bin = os.environ.get("ECB_CUPRUM_MCP_BIN", "").strip()
+    bin_path = env_bin or shutil.which("cuprum_mcp") or ""
+    live_required = os.environ.get("ECB_CUPRUM_LIVE_REQUIRED", "").strip() == "1"
+    if not bin_path or not Path(bin_path).is_file():
+        if live_required:
+            pytest.fail(
+                "ECB_CUPRUM_LIVE_REQUIRED=1 but cuprum_mcp binary not found "
+                f"(ECB_CUPRUM_MCP_BIN={env_bin!r})."
+            )
+        pytest.skip("cuprum_mcp binary not installed locally (set ECB_CUPRUM_MCP_BIN to run).")
+
+    db_path = tmp_path / "cuprum_live.db"
+    cluster_id = str(uuid.uuid4())
+    client_id = str(uuid.uuid4())
+    reg_path = os.environ.get("ECB_CUPRUM_MCP_REGISTRY_PATH", "").strip()
+
+    # Run real SQLite migrations via ping
+    init_proc = subprocess.run(
+        [
+            bin_path,
+            "--db",
+            str(db_path),
+            "--cluster-id",
+            cluster_id,
+            "--client-id",
+            client_id,
+            "--mock-openpbs",
+        ],
+        input='{"jsonrpc":"2.0","id":1,"method":"ping"}\n',
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    assert '"result"' in init_proc.stdout
+
+    now = "2026-12-28T21:00:00Z"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO clusters (cluster_id, cluster_name, ca_fingerprint_sha256, created_at) "
+            "VALUES (?, ?, ?, ?)",
+            (cluster_id, "ci-live", "sha256:" + "0" * 64, now),
+        )
+        conn.execute(
+            "INSERT INTO mcp_clients "
+            "(client_id, actor, scope, allowed_clusters_json, "
+            "revoked_at, revocation_reason, created_at) "
+            "VALUES (?, ?, ?, ?, NULL, NULL, ?)",
+            (client_id, "circuit_ci", "read_only", json.dumps([cluster_id]), now),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    cfg = Settings(
+        redis_enabled=False,
+        cuprum_enabled=True,
+        cuprum_mcp_bin=bin_path,
+        cuprum_mcp_db_path=str(db_path),
+        cuprum_mcp_cluster_id=cluster_id,
+        cuprum_mcp_client_id=client_id,
+        cuprum_mcp_registry_path=reg_path,
+        cuprum_mcp_mock_openpbs=True,
+        cuprum_timeout_seconds=10.0,
+    )
+    svc = CuprumBridgeService(cfg)
+    caller = CallerContext(
+        client_id="circuit-ci-reader",
+        origin="test",
+        roles=frozenset({Role.READER}),
+        allowed_project_ids=frozenset({"ci-proj"}),
+    )
+    clusters = svc.list_clusters(caller)
+    assert clusters["status"] == "OK"
+    assert any(c["cluster_id"] == cluster_id for c in clusters["data"]["clusters"])
+    queues = svc.list_queues(caller, cluster_id)
+    assert queues["status"] == "OK"
+    cap = svc.get_cluster_capacity(caller, cluster_id)
+    assert cap["status"] == "OK"
+    if reg_path and Path(reg_path).is_file():
+        all_spice = svc.search_engineering_tools(caller, "spice")
+        assert all_spice["status"] == "OK" and len(all_spice["data"]) > 0
+        cat_spice = svc.search_engineering_tools(caller, "spice", category="ic_design")
+        assert cat_spice["status"] == "OK" and len(cat_spice["data"]) > 0
+        ver_spice = svc.search_engineering_tools(caller, "spice", verified_only=True)
+        assert ver_spice["status"] == "OK"
