@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast
 
+from adapters.cuprum import CuprumBridgeService
 from adapters.surrealdb import (
     LocalSurrealManager,
     LocalSurrealServerSpec,
@@ -57,6 +58,7 @@ class ServiceContainer:
     shared_context: SharedContextWindowService
     web_chats: WebChatService
     orchestrator: OrchestratorService
+    cuprum: CuprumBridgeService
     server_manager: LocalSurrealManager | None = None
 
     def uow(self) -> UnitOfWork:
@@ -66,6 +68,7 @@ class ServiceContainer:
         return self.surreal_db.health_check()
 
     def close(self) -> None:
+        self.cuprum.close()
         self.shared_context.close()
         self.awareness.close()
         self.surreal_db.close()
@@ -112,6 +115,19 @@ def build_container(
     awareness_service = AwarenessService(settings, active_surreal)
     shared_ctx_service = SharedContextWindowService(settings, active_surreal)
     web_chat_service = WebChatService(settings, active_surreal, shared_ctx_service)
+    orchestrator_service = OrchestratorService(
+        settings,
+        active_surreal,
+        web_chat_service,
+        shared_ctx_service,
+        awareness_service,
+        tunnel_service,
+    )
+    cuprum_service = CuprumBridgeService(
+        settings,
+        shared_context=shared_ctx_service,
+        orchestrator=orchestrator_service,
+    )
     return ServiceContainer(
         settings=settings,
         surreal_db=active_surreal,
@@ -131,13 +147,7 @@ def build_container(
         awareness=awareness_service,
         shared_context=shared_ctx_service,
         web_chats=web_chat_service,
-        orchestrator=OrchestratorService(
-            settings,
-            active_surreal,
-            web_chat_service,
-            shared_ctx_service,
-            awareness_service,
-            tunnel_service,
-        ),
+        orchestrator=orchestrator_service,
+        cuprum=cuprum_service,
         server_manager=manager,
     )

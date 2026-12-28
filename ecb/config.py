@@ -95,6 +95,28 @@ class Settings(BaseSettings):
     awareness_context_max_summary_chars: int = Field(default=4000, ge=256, le=32000)
     github_freshness_max_age_seconds: int = Field(default=300, ge=10, le=86400)
 
+    # Dedicated Cuprum MCP Bridge (fail-closed; execution stays inside Cuprum)
+    cuprum_enabled: bool = True
+    cuprum_mcp_bin: str = "cuprum_mcp"
+    cuprum_mcp_db_path: str = ""
+    cuprum_mcp_cluster_id: str = ""
+    cuprum_mcp_client_id: str = ""
+    cuprum_mcp_registry_path: str = ""
+    cuprum_mcp_mock_openpbs: bool = False
+    cuprum_wsl_distro: str = ""
+    cuprum_metrics_url: str = "http://127.0.0.1:9108/metrics"
+    cuprum_admin_url: str = "http://127.0.0.1:8444/api/admin/requests"
+    cuprum_admin_token: str = ""
+    cuprum_admin_token_file: str = ""
+    cuprum_nats_url: str = "nats://127.0.0.1:4222"
+    cuprum_nats_enabled: bool = False
+    cuprum_timeout_seconds: float = Field(default=20.0, gt=0.0, le=300.0)
+    cuprum_max_output_bytes: int = Field(default=16384, ge=512, le=65536)
+    cuprum_sim_cache_ttl_seconds: int = Field(default=86400 * 7, ge=60)
+    cuprum_tool_cache_ttl_seconds: int = Field(default=300, ge=10)
+    cuprum_lease_ttl_seconds: int = Field(default=300, ge=10, le=3600)
+    cuprum_admin_cache_ttl_seconds: int = Field(default=3600, ge=30)
+
     @property
     def allowed_hosts_list(self) -> list[str]:
         return [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]

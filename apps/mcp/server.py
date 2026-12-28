@@ -231,6 +231,11 @@ def create_mcp_server(
             "`ask_user_prompt`. ASK THE USER to assign each connected account either a `work` "
             "job or `idle`, then call `orchestrator_assign(...)`. Once running, accounts advance "
             "autonomously via `orchestrator_tick` -> execute -> `orchestrator_complete`. "
+            "(9) CUPRUM RESEARCH BRIDGE: Use `cuprum_*` tools for governed Cuprum HPC / "
+            "engineering execution (11 read-only discovery/telemetry tools, 2 Admin Panel "
+            "service-request tools, 2 approval-gated workload mutations requiring `approval_id` "
+            "and `idempotency_key`, and `cuprum_orchestrate_workflow`). Never claim execution "
+            "succeeded if Cuprum returns `DEGRADED_UNAVAILABLE`. "
             "Frozen decisions and specifications are immutable and require explicit supersession. "
             "Cloud database sync is retired; local persistent SurrealDB is the sole authority."
         ),
@@ -1974,6 +1979,236 @@ def create_mcp_server(
                 provider=provider,
                 idempotency_key=idempotency_key,
             ),
+        )
+
+    # ------------------------------------------------------------------
+    # Dedicated Cuprum MCP Bridge (16 tools -> 91 total; fail-closed)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def cuprum_list_clusters() -> dict[str, Any]:
+        """List Cuprum clusters permitted by actor ACL (read-only)."""
+        return _execute_tool(
+            "cuprum_list_clusters",
+            _resolve_caller,
+            lambda c: container.cuprum.list_clusters(c),
+        )
+
+    @mcp.tool()
+    def cuprum_list_nodes(cluster_id: str) -> dict[str, Any]:
+        """List registered Cuprum cluster nodes with heartbeat status (read-only)."""
+        return _execute_tool(
+            "cuprum_list_nodes",
+            _resolve_caller,
+            lambda c: container.cuprum.list_nodes(c, cluster_id),
+        )
+
+    @mcp.tool()
+    def cuprum_get_node_resources(cluster_id: str, node_id: str) -> dict[str, Any]:
+        """Inspect node capability inventory and bounded telemetry (read-only)."""
+        return _execute_tool(
+            "cuprum_get_node_resources",
+            _resolve_caller,
+            lambda c: container.cuprum.get_node_resources(c, cluster_id, node_id),
+        )
+
+    @mcp.tool()
+    def cuprum_get_cluster_capacity(cluster_id: str) -> dict[str, Any]:
+        """Inspect allocatable nodes and OpenPBS scheduler capacity (read-only)."""
+        return _execute_tool(
+            "cuprum_get_cluster_capacity",
+            _resolve_caller,
+            lambda c: container.cuprum.get_cluster_capacity(c, cluster_id),
+        )
+
+    @mcp.tool()
+    def cuprum_list_queues(cluster_id: str) -> dict[str, Any]:
+        """List OpenPBS queues from authoritative Cuprum scheduler (read-only)."""
+        return _execute_tool(
+            "cuprum_list_queues",
+            _resolve_caller,
+            lambda c: container.cuprum.list_queues(c, cluster_id),
+        )
+
+    @mcp.tool()
+    def cuprum_list_jobs(cluster_id: str, state: str | None = None) -> dict[str, Any]:
+        """List Cuprum jobs, optionally filtered client-side by state (read-only)."""
+        return _execute_tool(
+            "cuprum_list_jobs",
+            _resolve_caller,
+            lambda c: container.cuprum.list_jobs(c, cluster_id, state=state),
+        )
+
+    @mcp.tool()
+    def cuprum_get_job_status(cluster_id: str, job_id: str) -> dict[str, Any]:
+        """Inspect normalized and raw OpenPBS status for a job (read-only)."""
+        return _execute_tool(
+            "cuprum_get_job_status",
+            _resolve_caller,
+            lambda c: container.cuprum.get_job_status(c, cluster_id, job_id),
+        )
+
+    @mcp.tool()
+    def cuprum_get_job_allocation(cluster_id: str, job_id: str) -> dict[str, Any]:
+        """Inspect scheduler-confirmed allocation and vnodes for a job (read-only)."""
+        return _execute_tool(
+            "cuprum_get_job_allocation",
+            _resolve_caller,
+            lambda c: container.cuprum.get_job_allocation(c, cluster_id, job_id),
+        )
+
+    @mcp.tool()
+    def cuprum_get_resource_utilization(
+        cluster_id: str, scope: str | None = None
+    ) -> dict[str, Any]:
+        """Read bounded Cuprum resource utilization telemetry (read-only)."""
+        return _execute_tool(
+            "cuprum_get_resource_utilization",
+            _resolve_caller,
+            lambda c: container.cuprum.get_resource_utilization(c, cluster_id, scope=scope),
+        )
+
+    @mcp.tool()
+    def cuprum_search_engineering_tools(
+        query: str,
+        category: str | None = None,
+        verified_only: bool = False,
+    ) -> dict[str, Any]:
+        """Search Cuprum engineering tool catalog metadata (cached under cuprum:tool:*)."""
+        return _execute_tool(
+            "cuprum_search_engineering_tools",
+            _resolve_caller,
+            lambda c: container.cuprum.search_engineering_tools(
+                c, query, category=category, verified_only=verified_only
+            ),
+        )
+
+    @mcp.tool()
+    def cuprum_get_execution_provenance(job_id: str) -> dict[str, Any]:
+        """Inspect persisted OpenPBS, image digest, tool, and artifact hashes (read-only)."""
+        return _execute_tool(
+            "cuprum_get_execution_provenance",
+            _resolve_caller,
+            lambda c: container.cuprum.get_execution_provenance(c, job_id),
+        )
+
+    @mcp.tool()
+    def cuprum_request_service(
+        tool_id: str,
+        action: str,
+        project_id: str,
+        requested_resources: dict[str, Any],
+        reason: str,
+        source: str = "circuit",
+    ) -> dict[str, Any]:
+        """Submit a governed service request to Cuprum Admin Panel (returns pending ID)."""
+        return _execute_tool(
+            "cuprum_request_service",
+            _resolve_caller,
+            lambda c: container.cuprum.request_service(
+                c,
+                tool_id=tool_id,
+                action=action,
+                project_id=project_id,
+                requested_resources=requested_resources,
+                reason=reason,
+                source=source,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def cuprum_list_service_requests(
+        status: str | None = None, source: str | None = None
+    ) -> dict[str, Any]:
+        """Poll Cuprum Admin Panel service request statuses (read-only)."""
+        return _execute_tool(
+            "cuprum_list_service_requests",
+            _resolve_caller,
+            lambda c: container.cuprum.list_service_requests(c, status=status, source=source),
+        )
+
+    @mcp.tool()
+    def cuprum_submit_workload(
+        cluster_id: str,
+        tool_id: str,
+        inputs: dict[str, Any],
+        resources: dict[str, Any],
+        approval_id: str,
+        idempotency_key: str,
+        backend: str = "openpbs",
+        tool_version: str = "",
+        flags: dict[str, Any] | None = None,
+        use_cache: bool = True,
+        project_id: str | None = None,
+        walltime_seconds: int | None = None,
+    ) -> dict[str, Any]:
+        """Submit approval-gated Cuprum workload (checks cuprum:sim:<sha256> cache first)."""
+        return _execute_tool(
+            "cuprum_submit_workload",
+            _resolve_caller,
+            lambda c: container.cuprum.submit_workload(
+                c,
+                cluster_id=cluster_id,
+                tool_id=tool_id,
+                inputs=inputs,
+                resources=resources,
+                approval_id=approval_id,
+                idempotency_key=idempotency_key,
+                backend=backend,
+                tool_version=tool_version,
+                flags=flags,
+                use_cache=use_cache,
+                project_id=project_id,
+                walltime_seconds=walltime_seconds,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def cuprum_cancel_workload(
+        cluster_id: str,
+        job_id: str,
+        approval_id: str,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Cancel an OpenPBS job (requires writer scope and explicit approval_id)."""
+        return _execute_tool(
+            "cuprum_cancel_workload",
+            _resolve_caller,
+            lambda c: container.cuprum.cancel_workload(
+                c,
+                cluster_id=cluster_id,
+                job_id=job_id,
+                approval_id=approval_id,
+                project_id=project_id,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def cuprum_orchestrate_workflow(
+        project_id: str,
+        chat_id: str,
+        dag_steps: list[dict[str, Any]],
+        execution_mode: str = "sequential",
+        max_iterations: int = 10,
+        use_cache: bool = True,
+    ) -> dict[str, Any]:
+        """Run a bounded DAG of Cuprum steps and log provenance into shared context window."""
+        return _execute_tool(
+            "cuprum_orchestrate_workflow",
+            _resolve_caller,
+            lambda c: container.cuprum.orchestrate_workflow(
+                c,
+                project_id=project_id,
+                chat_id=chat_id,
+                dag_steps=dag_steps,
+                execution_mode=execution_mode,
+                max_iterations=max_iterations,
+                use_cache=use_cache,
+            ),
+            project_id=project_id,
         )
 
     # ------------------------------------------------------------------
