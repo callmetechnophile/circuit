@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
@@ -215,12 +216,15 @@ class CuprumBridgeService:
         self._require_writer(caller, project_id)
         safe_tool = validate_safe_id(tool_id, "tool_id")
         safe_action = validate_safe_id(action, "action")
+        redacted_resources = bound_and_redact(requested_resources, max_bytes=4096)
         body = {
             "tool_id": safe_tool,
             "action": safe_action,
             "project_id": project_id,
-            "requested_by": caller.client_id,
-            "requested_resources": bound_and_redact(requested_resources, max_bytes=4096),
+            "requester": caller.client_id,
+            "requested_resources_json": json.dumps(
+                redacted_resources, sort_keys=True, separators=(",", ":")
+            ),
             "reason": str(redact_secrets(reason)).strip()[:500],
             "source": str(source).strip()[:64] or "circuit",
         }
@@ -243,7 +247,7 @@ class CuprumBridgeService:
             ttl_seconds=self._settings.cuprum_admin_cache_ttl_seconds,
         )
         self._client.emit_event(
-            "cuprum.admin.requests.created",
+            "cuprum.admin.requests.pending",
             {"request_id": req_id, "tool_id": safe_tool, "project_id": project_id},
         )
         return {
