@@ -73,21 +73,52 @@ class _FakeCuprumClient:
                 "available": True,
                 "status": "OK",
                 "tool": tool_name,
-                "data": [
-                    {"job_id": "1.pbs", "state": "RUNNING"},
-                    {"job_id": "2.pbs", "state": "QUEUED"},
-                ],
+                "data": {
+                    "jobs": [
+                        {
+                            "pbs_job_id": "1.cuprum-lab",
+                            "raw_pbs_state": "R",
+                            "normalized_state": "running",
+                        },
+                        {
+                            "pbs_job_id": "2.cuprum-lab",
+                            "raw_pbs_state": "Q",
+                            "normalized_state": "pending",
+                        },
+                    ]
+                },
             }
         if tool_name == "search_engineering_tools":
             return {
                 "available": True,
                 "status": "OK",
                 "tool": tool_name,
-                "data": [
-                    {"tool_id": "devsim", "category": "semiconductor_tcad", "verified": True},
-                    {"tool_id": "draft_sim", "category": "semiconductor_tcad", "verified": False},
-                    {"tool_id": "ngspice", "category": "ic_design", "verified": True},
-                ],
+                "data": {
+                    "registry_loaded": True,
+                    "tools": [
+                        {
+                            "tool_id": "devsim",
+                            "name": "DEVSIM",
+                            "category_id": "semiconductor_tcad",
+                            "version": "2.6.0",
+                            "verification_status": "verified",
+                        },
+                        {
+                            "tool_id": "draft_sim",
+                            "name": "DraftSim",
+                            "category_id": "semiconductor_tcad",
+                            "version": "0.1.0",
+                            "verification_status": "requires_validation",
+                        },
+                        {
+                            "tool_id": "ngspice",
+                            "name": "ngspice",
+                            "category_id": "ic_design",
+                            "version": "44",
+                            "verification_status": "verified",
+                        },
+                    ],
+                },
             }
         if tool_name == "submit_workload":
             if self.fail_submit:
@@ -169,7 +200,10 @@ def test_all_11_read_tools_and_upstream_arg_mapping() -> None:
     assert svc.get_cluster_capacity(ro, "cluster-1")["status"] == "OK"
     assert svc.list_queues(ro, "cluster-1")["status"] == "OK"
     jobs = svc.list_jobs(ro, "cluster-1", state="RUNNING")
-    assert len(jobs["data"]) == 1 and jobs["data"][0]["job_id"] == "1.pbs"
+    assert len(jobs["data"]) == 1 and jobs["data"][0]["pbs_job_id"] == "1.cuprum-lab"
+    jobs_raw_state = svc.list_jobs(ro, "cluster-1", state="Q")
+    assert len(jobs_raw_state["data"]) == 1
+    assert jobs_raw_state["data"][0]["pbs_job_id"] == "2.cuprum-lab"
     assert svc.get_job_status(ro, "cluster-1", "101.pbs")["status"] == "OK"
     assert svc.get_job_allocation(ro, "cluster-1", "101.pbs")["status"] == "OK"
     assert svc.get_resource_utilization(ro, "cluster-1", scope="node-1")["status"] == "OK"
@@ -193,6 +227,10 @@ def test_all_11_read_tools_and_upstream_arg_mapping() -> None:
     assert call_map["get_job_allocation"] == {"pbs_job_id": "101.pbs"}
     assert call_map["get_resource_utilization"] == {"scope_id": "node-1"}
     assert call_map["get_execution_provenance"] == {"workload_id": "wl-9"}
+    # Search cache keys stay colon-free inside the key segment (Rust validate_key_part compatible)
+    for k in fake_redis.store:
+        if k.startswith("cuprum:tool:catalog:"):
+            assert ":" not in k.removeprefix("cuprum:tool:catalog:")
     assert len(ALLOWED_CUPRUM_TOOLS) == 13
 
 
@@ -351,10 +389,38 @@ def test_secret_redaction_output_bounding_and_offline_degradation() -> None:
     assert bounded["original_bytes"] > 1024
     assert "sk-proj-" not in json.dumps(bounded)
 
-    # Parse Content-Length framed JSON-RPC cleanly
+    # Parse Content-Length framed JSON-RPC cleanly and reject mismatched/truncated frames
     body = json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"ok": True}})
     framed = f"Content-Length: {len(body)}\r\n\r\n{body}"
     assert _parse_jsonrpc_response(framed, expected_id=2)["result"] == {"ok": True}
+    with pytest.raises(RuntimeError, match="matching id=99"):
+        _parse_jsonrpc_response(framed, expected_id=99)
+    with pytest.raises(RuntimeError, match="Truncated Content-Length"):
+        _parse_jsonrpc_response(f"Content-Length: {len(body) + 10}\r\n\r\n{body}", expected_id=2)
+
+    # Non-zero cuprum_mcp exit code must never be reported as OK even with valid JSON stdout
+    import subprocess as _sp
+    from unittest.mock import patch as _patch
+
+    cfg_ok_bin = Settings(
+        redis_enabled=False,
+        cuprum_enabled=True,
+        cuprum_mcp_bin="cuprum_mcp",
+        cuprum_mcp_db_path="/tmp/test.db",
+        cuprum_mcp_cluster_id="00000000-0000-0000-0000-000000000001",
+        cuprum_mcp_client_id="00000000-0000-0000-0000-000000000002",
+    )
+    fake_proc = _sp.CompletedProcess(
+        args=["cuprum_mcp"],
+        returncode=2,
+        stdout=json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"content": []}}) + "\n",
+        stderr="fatal sqlite corruption",
+    )
+    with _patch("adapters.cuprum.client.subprocess.run", return_value=fake_proc):
+        nz = CuprumMcpClient(cfg_ok_bin).call_tool("list_clusters", {})
+    assert nz["status"] == "DEGRADED_UNAVAILABLE"
+    assert nz["available"] is False
+    assert "non-zero code 2" in nz["reason"]
 
     # Offline degradation when cuprum_mcp / Admin Panel / Metrics / Redis / NATS are down
     cfg = Settings(
@@ -374,7 +440,62 @@ def test_secret_redaction_output_bounding_and_offline_degradation() -> None:
     assert r2["available"] is False and r2["status"] == "DEGRADED_UNAVAILABLE"
     r3 = client.fetch_metrics()
     assert r3["available"] is False and r3["status"] == "DEGRADED_UNAVAILABLE"
+    # Offline NATS returns False; live loopback TCP receiver gets redacted PUB frame
     assert client.emit_event("cuprum.jobs.submitted", {"a": 1}) is False
+
+    import socket as _sock
+    import threading as _thr
+
+    received: list[bytes] = []
+    srv = _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    srv_port = srv.getsockname()[1]
+
+    def _accept() -> None:
+        conn, _ = srv.accept()
+        with conn:
+            conn.settimeout(2.0)
+            conn.sendall(b'INFO {"server_id":"test"}\r\n')
+            data = conn.recv(4096)
+            received.append(data)
+            conn.sendall(b"PONG\r\n")
+
+    t = _thr.Thread(target=_accept, daemon=True)
+    t.start()
+    try:
+        nats_cfg = cfg.model_copy(
+            update={
+                "cuprum_nats_enabled": True,
+                "cuprum_nats_url": f"nats://127.0.0.1:{srv_port}",
+            }
+        )
+        nats_client = CuprumMcpClient(nats_cfg)
+        assert nats_client.emit_event("evil.subject", {"a": 1}) is False
+        assert (
+            nats_client.emit_event(
+                "cuprum.jobs.submitted",
+                {"job": "1.pbs", "api_key": "sk-proj-NATSECRET1234567890"},
+            )
+            is True
+        )
+        t.join(timeout=2.0)
+    finally:
+        srv.close()
+    assert received, "Expected TCP PUB frame from emit_event"
+    wire = received[0].decode("utf-8")
+    assert "PUB cuprum.jobs.submitted " in wire
+    assert "sk-proj-" not in wire
+    # Non-loopback NATS rejected
+    bad_nats = CuprumMcpClient(
+        cfg.model_copy(
+            update={
+                "cuprum_nats_enabled": True,
+                "cuprum_nats_url": "nats://example.com:4222",
+            }
+        )
+    )
+    assert bad_nats.emit_event("cuprum.jobs.submitted", {"a": 1}) is False
 
 
 def test_orchestrate_workflow_parallel_max_iterations_and_failed_halt() -> None:

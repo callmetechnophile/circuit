@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
@@ -120,7 +121,13 @@ class CuprumBridgeService:
                 j
                 for j in items
                 if isinstance(j, dict)
-                and str(j.get("state") or j.get("status") or "").lower() == want
+                and want
+                in {
+                    str(j.get("normalized_state") or "").lower(),
+                    str(j.get("raw_pbs_state") or "").lower(),
+                    str(j.get("state") or "").lower(),
+                    str(j.get("status") or "").lower(),
+                }
             ]
             res = {**res, "data": filtered, "filtered_state": state}
         return res
@@ -163,9 +170,10 @@ class CuprumBridgeService:
         safe_q = str(redact_secrets(query)).strip()[:120]
         if not safe_q:
             raise ValidationDomainError("query must not be empty.")
-        cache_key = self._cache.tool_key(
-            "catalog", f"q:{safe_q.lower()}:c:{category or ''}:v:{int(verified_only)}"
-        )
+        sig = hashlib.sha256(
+            f"{safe_q.lower()}|{category or ''}|{int(verified_only)}".encode()
+        ).hexdigest()[:16]
+        cache_key = self._cache.tool_key("catalog", f"q_{sig}")
         cached = self._cache.get_json(cache_key)
         if cached is not None:
             return {**cached, "cache_hit": True}
@@ -177,12 +185,18 @@ class CuprumBridgeService:
                 raw_data.get("tools", []) if isinstance(raw_data, dict) else []
             )
             filtered: list[dict[str, Any]] = []
+            want_cat = category.strip().lower() if category else ""
             for item in items:
                 if not isinstance(item, dict):
                     continue
-                if category and str(item.get("category") or "").lower() != category.strip().lower():
+                item_cat = str(item.get("category_id") or item.get("category") or "").lower()
+                if want_cat and item_cat != want_cat:
                     continue
-                if verified_only and not bool(item.get("verified")):
+                is_verified = (
+                    str(item.get("verification_status") or "").lower() == "verified"
+                    or bool(item.get("verified"))
+                )
+                if verified_only and not is_verified:
                     continue
                 filtered.append(item)
             out = {**res, "data": filtered, "cache_hit": False}
@@ -346,8 +360,11 @@ class CuprumBridgeService:
             "idempotency_key": idem,
             "approval_id": app_id,
             "backend": backend.strip().lower(),
+            "walltime_secs": int(walltime_seconds or parsed_res.walltime_seconds),
             "inputs": redact_secrets(inputs),
         }
+        if tool_version.strip():
+            upstream_args["tool_version"] = tool_version.strip()
         if flags:
             upstream_args["flags"] = redact_secrets(flags)
 

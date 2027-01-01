@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import shutil
+import socket
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -40,7 +41,7 @@ def _load_admin_token(settings: Settings) -> str:
 
 
 def _parse_jsonrpc_response(stdout: str, expected_id: int) -> dict[str, Any]:
-    """Parse newline-delimited or Content-Length framed JSON-RPC 2.0 responses."""
+    """Parse newline-delimited or Content-Length framed JSON-RPC 2.0 responses strictly."""
     raw = stdout.strip()
     if not raw:
         raise RuntimeError("Empty response from cuprum_mcp.")
@@ -54,28 +55,40 @@ def _parse_jsonrpc_response(stdout: str, expected_id: int) -> dict[str, Any]:
                 header_end = raw.find("\n\n", idx)
                 sep_len = 2
             if header_end == -1:
-                break
+                raise RuntimeError("Malformed Content-Length header from cuprum_mcp.")
             header = raw[idx:header_end]
             length = 0
             for line in header.splitlines():
                 if line.lower().startswith("content-length:"):
                     length = int(line.split(":", 1)[1].strip())
+            if length <= 0:
+                raise RuntimeError("Missing or non-positive Content-Length from cuprum_mcp.")
             body_start = header_end + sep_len
-            body = raw[body_start : body_start + length] if length else raw[body_start:]
-            messages.append(json.loads(body))
-            idx = body_start + (length or len(body))
+            body_end = body_start + length
+            if body_end > len(raw):
+                raise RuntimeError(
+                    f"Truncated Content-Length frame from cuprum_mcp: expected {length} bytes."
+                )
+            body = raw[body_start:body_end]
+            parsed = json.loads(body)
+            if not isinstance(parsed, dict):
+                raise RuntimeError("Non-object JSON-RPC frame from cuprum_mcp.")
+            messages.append(parsed)
+            idx = body_end
     else:
         for line in raw.splitlines():
             s = line.strip()
             if s.startswith("{"):
-                messages.append(json.loads(s))
+                parsed = json.loads(s)
+                if isinstance(parsed, dict):
+                    messages.append(parsed)
 
     for msg in messages:
         if msg.get("id") == expected_id:
             return msg
-    if messages:
-        return messages[-1]
-    raise RuntimeError("No JSON-RPC response frame parsed from cuprum_mcp.")
+    raise RuntimeError(
+        f"No JSON-RPC response matching id={expected_id} received from cuprum_mcp."
+    )
 
 
 class CuprumMcpClient:
@@ -148,7 +161,7 @@ class CuprumMcpClient:
             "id": 1,
             "method": "initialize",
             "params": {
-                "protocolVersion": "2025-03-26",
+                "protocolVersion": "2024-11-05",
                 "capabilities": {},
                 "clientInfo": {"name": "circuit-cuprum-bridge", "version": "1.1.0"},
             },
@@ -189,10 +202,15 @@ class CuprumMcpClient:
         except OSError as exc:
             return degraded_response("cuprum_mcp", f"Failed to launch cuprum_mcp: {exc}")
 
-        if proc.returncode != 0 and not proc.stdout.strip():
+        if proc.returncode != 0:
+            err_detail = (
+                proc.stderr.strip()
+                or proc.stdout.strip()
+                or f"cuprum_mcp exited with code {proc.returncode}."
+            )
             return degraded_response(
                 "cuprum_mcp",
-                proc.stderr.strip() or f"cuprum_mcp exited with code {proc.returncode}.",
+                f"cuprum_mcp exited with non-zero code {proc.returncode}: {err_detail}",
             )
 
         try:
@@ -320,7 +338,12 @@ class CuprumMcpClient:
         }
 
     def emit_event(self, subject: str, payload: dict[str, Any]) -> bool:
-        """Best-effort NATS JetStream event publish hook (degrades silently if unavailable)."""
+        """Publish a redacted JSON event to loopback NATS using the core TCP `PUB` protocol.
+
+        Matches Cuprum's `event_bus.rs` wire framing (`PUB <subject> <len>\\r\\n<json>\\r\\n`)
+        with zero hard dependency on `nats-py`. Rejects non-loopback `cuprum_nats_url` and
+        unapproved subject prefixes; returns `False` when disabled or unreachable.
+        """
         if not self._settings.cuprum_nats_enabled:
             return False
         if not subject.startswith(
@@ -328,10 +351,39 @@ class CuprumMcpClient:
         ):
             _logger.warning("Refusing unapproved NATS subject prefix: %s", subject)
             return False
-        # Optional driver; keep zero hard dependency on nats-py
-        try:
-            import nats  # noqa: F401
-        except ImportError:
+        parsed = urlparse(self._settings.cuprum_nats_url.strip())
+        host = parsed.hostname or ""
+        if parsed.scheme not in ("nats", "tcp") or host not in _LOOPBACK_HOSTS:
+            _logger.warning(
+                "Refusing non-loopback or invalid cuprum_nats_url: %s",
+                self._settings.cuprum_nats_url,
+            )
             return False
-        _ = bound_and_redact(payload, max_bytes=4096)
-        return False
+        port = parsed.port or 4222
+        body = json.dumps(
+            {
+                "subject": subject,
+                "source": "circuit",
+                "payload": bound_and_redact(payload, max_bytes=4096),
+            },
+            separators=(",", ":"),
+            default=str,
+        ).encode("utf-8")
+        frame = (
+            b'CONNECT {"verbose":false,"pedantic":false}\r\n'
+            + f"PUB {subject} {len(body)}\r\n".encode("ascii")
+            + body
+            + b"\r\nPING\r\n"
+        )
+        timeout = min(max(self._settings.cuprum_timeout_seconds, 0.2), 5.0)
+        try:
+            with socket.create_connection((host, port), timeout=timeout) as sock:
+                sock.settimeout(timeout)
+                # Read initial INFO line (or tolerate immediate EOF on minimal receivers)
+                _ = sock.recv(4096)
+                sock.sendall(frame)
+                resp = sock.recv(1024)
+            return b"PONG" in resp or b"-ERR" not in resp
+        except OSError as exc:
+            _logger.debug("NATS publish to %s:%s failed: %s", host, port, type(exc).__name__)
+            return False
