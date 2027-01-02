@@ -270,3 +270,20 @@ def test_concurrent_requests() -> None:
         futs = [pool.submit(svc.search_skills, agent, query="security") for _ in range(20)]
         results = [f.result() for f in futs]
     assert all(r["count"] == 1 for r in results)
+
+
+def test_activate_skills_single_and_router_modes() -> None:
+    svc, _ = _make_service()
+    agent = _agent()
+
+    # Specific skill mode: `circuit --skills --activate "security-audit"`
+    single = svc.activate_skills(agent, skill_name='"security-audit"')
+    assert single["mode"] == "single-skill-activated"
+    assert single["active_skills"] == ["security-audit"]
+    assert single["skill_payload"]["skill"]["skill_id"] == "security-audit"
+
+    # Default router mode: `circuit --skills --activate`
+    router = svc.activate_skills(agent, conversation_context="audit jwt vulnerabilities")
+    assert router["mode"] == "router-activated"
+    assert "routing_preview" in router
+    assert router["routing_preview"]["selected_experts"][0]["summary"]["skill_id"] == "security-audit"
