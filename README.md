@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/callmetechnophile/circuit/releases/tag/circuit-cuprum_v1.0.0"><img src="https://img.shields.io/github/v/release/callmetechnophile/circuit?style=for-the-badge&color=0ea5e9" alt="Release circuit-cuprum_v1.0.0"></a>
   <a href="https://github.com/callmetechnophile/circuit/actions/workflows/plugin-release.yml"><img src="https://img.shields.io/github/actions/workflow/status/callmetechnophile/circuit/plugin-release.yml?branch=main&style=for-the-badge&label=CI" alt="CI Status"></a>
-  <img src="https://img.shields.io/badge/MCP-91%20tools-6366f1?style=for-the-badge" alt="91 MCP Tools">
+  <img src="https://img.shields.io/badge/MCP-102%20tools-6366f1?style=for-the-badge" alt="102 MCP Tools">
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/SurrealDB-2.x-ff00a0?style=for-the-badge" alt="SurrealDB 2.x">
   <img src="https://img.shields.io/badge/Redis-7.x%20(optional)-dc382d?style=for-the-badge&logo=redis&logoColor=white" alt="Redis 7.x optional">
@@ -50,6 +50,7 @@ flowchart LR
         DB[("SurrealDB\n127.0.0.1:8010")]
         GH["Read-Only gh CLI"]
         CP["Cuprum MCP Bridge\n(fail-closed, 16 tools)"]
+        SR["Skill Router Bridge\n(3,333+ skills, 11 tools)"]
     end
 
     subgraph IDE["🧑‍💻 Local IDEs"]
@@ -65,6 +66,7 @@ flowchart LR
     MCP <--> DB
     MCP --> GH
     MCP -.->|"stdio / loopback"| CP
+    MCP -.->|"stdio / portable index"| SR
 ```
 
 | Layer | Role | Default Bind |
@@ -79,15 +81,33 @@ flowchart LR
 
 ## ⚡ Quick Install
 
-### PyPI (`cxrcxxt-mcp`)
+### PyPI (`cxrcxxt-mcp` v1.2.0)
 
 ```bash
-# Core CIRCUIT (API, MCP server, OAuth 2.1 gateway, installer CLI)
-pip install cxrcxxt-mcp
+# Core CIRCUIT (API, MCP server, OAuth 2.1 gateway, Skill Router bridge, installer CLI)
+pip install cxrcxxt-mcp==1.2.0
 
 # With optional Redis Shared Context Window & multi-agent awareness extra
-pip install "cxrcxxt-mcp[awareness]"
+pip install "cxrcxxt-mcp[awareness]==1.2.0"
 ```
+
+## 🧠 Skill Router × SurrealDB MoE Bridge (11 Tools)
+
+CIRCUIT connects connected web & IDE agents to the full [Skill Router](https://github.com/callmetechnophile/skills) catalogue (`3,333+` skills) **without installing thousands of skills on each platform**.
+
+- **Specific single-skill activation:**
+  ```text
+  circuit --skills --activate "<skill-name>"
+  ```
+  Calls `activate_skills(skill_name="<skill-name>")` and activates **only** that skill (SHA-256 verified).
+- **Automatic router mode (default):**
+  ```text
+  circuit --skills --activate
+  ```
+  Activates the Skill Router so the connected platform (ChatGPT, Gemini Web, Claude, etc.) inspects conversation context, calls `route_task` / `search_skills` against `registry/skill-index.json`, and lazily loads only the selected skill(s) via `load_skill`.
+- **11 tools:** `activate_skills`, `search_skills`, `get_skill`, `load_skill`, `route_task`, `resolve_skill_dependencies`, `list_skills`, `execute_skill`, `get_skill_version`, `get_routing_history`, `refresh_skill_registry` (admin/maintainer-only).
+- **Automatic resilient fallback:** Uses the live `skill-router mcp` SurrealDB backend first, and seamlessly falls back to `registry/skill-index.json` + preserved `SKILL.md` files on disk if the exclusive `SurrealKv` lock is held by another local MCP session.
+- **Docs:** [docs/skill-router-mcp-integration.md](docs/skill-router-mcp-integration.md) · [docs/tailscale-chatgpt-gemini-setup.md](docs/tailscale-chatgpt-gemini-setup.md) · [docs/skill-router-bootstrap.md](docs/skill-router-bootstrap.md)
 
 CLI entry points installed: `circuit-api`, `circuit-mcp`, `circuit-oauth-gateway`, `circuit-install`.
 
