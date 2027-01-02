@@ -117,6 +117,14 @@ class Settings(BaseSettings):
     cuprum_lease_ttl_seconds: int = Field(default=300, ge=10, le=3600)
     cuprum_admin_cache_ttl_seconds: int = Field(default=3600, ge=30)
 
+    # Dedicated Skill Router × SurrealDB MoE MCP Bridge (zero skill catalogue duplication)
+    skill_router_enabled: bool = True
+    skill_router_bin: str = "D:/Projects/skills/target/debug/skill-router.exe"
+    skill_router_root_dir: str = "D:/Projects/skills"
+    skill_router_surreal_db: str = ""
+    skill_router_timeout_seconds: float = Field(default=20.0, gt=0.0, le=300.0)
+    skill_router_cache_ttl_seconds: float = Field(default=300.0, gt=0.0, le=86400.0)
+
     @property
     def allowed_hosts_list(self) -> list[str]:
         return [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]

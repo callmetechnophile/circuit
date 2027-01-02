@@ -2212,6 +2212,222 @@ def create_mcp_server(
         )
 
     # ------------------------------------------------------------------
+    # Universal Skill Router × SurrealDB MoE Tools (10 tools)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def search_skills(
+        query: str,
+        domains: list[str] | None = None,
+        capabilities: list[str] | None = None,
+        keywords: list[str] | None = None,
+        limit: int = 10,
+        filters: dict[str, Any] | None = None,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Search compact skill metadata in Skill Router without loading the full catalogue."""
+        return _execute_tool(
+            "search_skills",
+            _resolve_caller,
+            lambda c: container.skill_router.search_skills(
+                c,
+                query=query,
+                domains=domains,
+                capabilities=capabilities,
+                keywords=keywords,
+                limit=limit,
+                filters=filters,
+                project_id=project_id,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def get_skill(
+        skill_id: str,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Retrieve normalized metadata, version, deps, and checksum for one skill."""
+        return _execute_tool(
+            "get_skill",
+            _resolve_caller,
+            lambda c: container.skill_router.get_skill(
+                c,
+                skill_id=skill_id,
+                project_id=project_id,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def load_skill(
+        skill_id: str,
+        version: str | None = None,
+        section_selector: str | None = None,
+        max_tokens: int | None = None,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Load complete canonical skill instructions (or a selected section) on demand."""
+        return _execute_tool(
+            "load_skill",
+            _resolve_caller,
+            lambda c: container.skill_router.load_skill(
+                c,
+                skill_id=skill_id,
+                version=version,
+                section_selector=section_selector,
+                max_tokens=max_tokens,
+                project_id=project_id,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def route_task(
+        requirement: str,
+        project_context: str | None = None,
+        constraints: dict[str, Any] | None = None,
+        max_experts: int = 5,
+        execution_mode: str = "auto",
+        explicit_skills: list[str] | None = None,
+        load_selected_content: bool = False,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Run hybrid MoE routing to select optimal single or multi-expert skills."""
+        return _execute_tool(
+            "route_task",
+            _resolve_caller,
+            lambda c: container.skill_router.route_task(
+                c,
+                requirement=requirement,
+                project_context=project_context,
+                constraints=constraints,
+                max_experts=max_experts,
+                execution_mode=execution_mode,
+                explicit_skills=explicit_skills,
+                load_selected_content=load_selected_content,
+                project_id=project_id,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def resolve_skill_dependencies(
+        skill_ids: list[str],
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Resolve dependency graph, execution order, missing deps, and cycles."""
+        return _execute_tool(
+            "resolve_skill_dependencies",
+            _resolve_caller,
+            lambda c: container.skill_router.resolve_skill_dependencies(
+                c,
+                skill_ids=skill_ids,
+                project_id=project_id,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def list_skills(
+        cursor: str | None = None,
+        limit: int = 25,
+        domain: str | None = None,
+        status: str = "active",
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """List paginated compact skill summaries from the canonical SurrealDB registry."""
+        return _execute_tool(
+            "list_skills",
+            _resolve_caller,
+            lambda c: container.skill_router.list_skills(
+                c,
+                cursor=cursor,
+                limit=limit,
+                domain=domain,
+                status=status,
+                project_id=project_id,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def execute_skill(
+        skill_id: str,
+        task: str,
+        context: dict[str, Any] | None = None,
+        execution_parameters: dict[str, Any] | None = None,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Prepare a validated, safe execution handoff (never executes arbitrary code)."""
+        return _execute_tool(
+            "execute_skill",
+            _resolve_caller,
+            lambda c: container.skill_router.execute_skill(
+                c,
+                skill_id=skill_id,
+                task=task,
+                context=context,
+                execution_parameters=execution_parameters,
+                project_id=project_id,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def get_skill_version(
+        skill_id: str,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Retrieve version, checksum, status, and source metadata for a skill."""
+        return _execute_tool(
+            "get_skill_version",
+            _resolve_caller,
+            lambda c: container.skill_router.get_skill_version(
+                c,
+                skill_id=skill_id,
+                project_id=project_id,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def get_routing_history(
+        limit: int = 20,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Retrieve prior MoE routing decisions and token-savings metrics."""
+        return _execute_tool(
+            "get_routing_history",
+            _resolve_caller,
+            lambda c: container.skill_router.get_routing_history(
+                c,
+                limit=limit,
+                project_id=project_id,
+            ),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def refresh_skill_registry(
+        source_id: str = "local",
+        path: str | None = None,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Trigger permission-gated registry sync and invalidate skill caches."""
+        return _execute_tool(
+            "refresh_skill_registry",
+            _resolve_caller,
+            lambda c: container.skill_router.refresh_skill_registry(
+                c,
+                source_id=source_id,
+                path=path,
+                project_id=project_id,
+            ),
+            project_id=project_id,
+        )
+
+    # ------------------------------------------------------------------
     # Stable Resources (minimal, not duplicating every tool)
     # ------------------------------------------------------------------
 

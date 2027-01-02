@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import cast
 
 from adapters.cuprum import CuprumBridgeService
+from adapters.skill_router import SkillRouterBridgeService
 from adapters.surrealdb import (
     LocalSurrealManager,
     LocalSurrealServerSpec,
@@ -59,6 +60,7 @@ class ServiceContainer:
     web_chats: WebChatService
     orchestrator: OrchestratorService
     cuprum: CuprumBridgeService
+    skill_router: SkillRouterBridgeService
     server_manager: LocalSurrealManager | None = None
 
     def uow(self) -> UnitOfWork:
@@ -68,6 +70,7 @@ class ServiceContainer:
         return self.surreal_db.health_check()
 
     def close(self) -> None:
+        self.skill_router.close()
         self.cuprum.close()
         self.shared_context.close()
         self.awareness.close()
@@ -128,6 +131,7 @@ def build_container(
         shared_context=shared_ctx_service,
         orchestrator=orchestrator_service,
     )
+    skill_router_service = SkillRouterBridgeService(settings)
     return ServiceContainer(
         settings=settings,
         surreal_db=active_surreal,
@@ -149,5 +153,6 @@ def build_container(
         web_chats=web_chat_service,
         orchestrator=orchestrator_service,
         cuprum=cuprum_service,
+        skill_router=skill_router_service,
         server_manager=manager,
     )
