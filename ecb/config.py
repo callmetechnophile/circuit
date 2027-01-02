@@ -122,6 +122,8 @@ class Settings(BaseSettings):
     skill_router_bin: str = "D:/Projects/skills/target/debug/skill-router.exe"
     skill_router_root_dir: str = "D:/Projects/skills"
     skill_router_surreal_db: str = ""
+    skill_router_index_path: str = "D:/Projects/skills/registry/skill-index.json"
+    skill_router_archive_dir: str = "D:/Packages/skill-archive/gemini-config-skills"
     skill_router_timeout_seconds: float = Field(default=20.0, gt=0.0, le=300.0)
     skill_router_cache_ttl_seconds: float = Field(default=300.0, gt=0.0, le=86400.0)
 
