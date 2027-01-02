@@ -74,13 +74,25 @@ class FakeSkillRouterClient:
                 "deps": [],
             },
             "cycle-a": {
-                "skill": {"skill_id": "cycle-a", "version": "1.0.0", "status": "active", "checksum": "1", "source_id": "s"},
+                "skill": {
+                    "skill_id": "cycle-a",
+                    "version": "1.0.0",
+                    "status": "active",
+                    "checksum": "1",
+                    "source_id": "s",
+                },
                 "index": {"domains": ["planning"], "execution_mode": "instruction"},
                 "content": "# A\n",
                 "deps": ["cycle-b"],
             },
             "cycle-b": {
-                "skill": {"skill_id": "cycle-b", "version": "1.0.0", "status": "active", "checksum": "2", "source_id": "s"},
+                "skill": {
+                    "skill_id": "cycle-b",
+                    "version": "1.0.0",
+                    "status": "active",
+                    "checksum": "2",
+                    "source_id": "s",
+                },
                 "index": {"domains": ["planning"], "execution_mode": "instruction"},
                 "content": "# B\n",
                 "deps": ["cycle-a"],
@@ -136,7 +148,11 @@ class FakeSkillRouterClient:
             items = [{"skill_id": sid} for sid in sorted(self.skills.keys())]
             return {"offset": off, "limit": lim, "items": items[off : off + lim]}
         if name == "execute_skill":
-            return {"skill_id": arguments["skill_id"], "execution_status": "handoff_ready", "output": "ok"}
+            return {
+                "skill_id": arguments["skill_id"],
+                "execution_status": "handoff_ready",
+                "output": "ok",
+            }
         if name == "get_routing_history":
             return self.history[: arguments.get("limit", 20)]
         if name == "refresh_registry":
@@ -156,8 +172,12 @@ def _make_service() -> tuple[SkillRouterBridgeService, FakeSkillRouterClient]:
     return SkillRouterBridgeService(settings, client=fake), fake  # type: ignore[arg-type]
 
 
-def _agent(client_id: str = "client-a", projects: frozenset[str] = frozenset({"proj-1"})) -> CallerContext:
-    return CallerContext(client_id=client_id, roles=frozenset({Role.AGENT}), allowed_project_ids=projects)
+def _agent(
+    client_id: str = "client-a", projects: frozenset[str] = frozenset({"proj-1"})
+) -> CallerContext:
+    return CallerContext(
+        client_id=client_id, roles=frozenset({Role.AGENT}), allowed_project_ids=projects
+    )
 
 
 def _admin() -> CallerContext:
@@ -286,4 +306,6 @@ def test_activate_skills_single_and_router_modes() -> None:
     router = svc.activate_skills(agent, conversation_context="audit jwt vulnerabilities")
     assert router["mode"] == "router-activated"
     assert "routing_preview" in router
-    assert router["routing_preview"]["selected_experts"][0]["summary"]["skill_id"] == "security-audit"
+    assert (
+        router["routing_preview"]["selected_experts"][0]["summary"]["skill_id"] == "security-audit"
+    )

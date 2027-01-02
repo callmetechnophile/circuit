@@ -1,4 +1,4 @@
-"""Live E2E integration test verifying CIRCUIT × Skill Router × SurrealDB.
+"""Live E2E integration test verifying CIRCUIT x Skill Router x SurrealDB.
 
 If the primary DB at `D:/Projects/skills/.skill-router/surrealdb` is currently
 held by another live `skill-router mcp` process (exclusive SurrealKv lock),
@@ -28,7 +28,8 @@ def _seed_temp_registry(tmp_path: Path) -> tuple[str, str]:
     skills_dir = tmp_path / "skills"
     (skills_dir / "kubernetes-ops").mkdir(parents=True)
     (skills_dir / "kubernetes-ops" / "SKILL.md").write_text(
-        "---\nname: kubernetes-ops\ndescription: Deploy hardened Kubernetes workloads with Helm\n---\n"
+        "---\nname: kubernetes-ops\n"
+        "description: Deploy hardened Kubernetes workloads with Helm\n---\n"
         "# Kubernetes Ops\n## Deploy\nUse non-root containers.\n",
         encoding="utf-8",
     )

@@ -17,23 +17,129 @@ from pathlib import Path
 from typing import Any
 
 _DOMAIN_HINTS: dict[str, tuple[str, ...]] = {
-    "security": ("security", "pentest", "vuln", "audit", "owasp", "xss", "sqli", "jwt", "auth", "iam"),
-    "frontend": ("react", "nextjs", "vue", "svelte", "css", "tailwind", "ui", "ux", "component", "accessibility"),
-    "backend": ("api", "rest", "graphql", "grpc", "rust", "backend", "server", "endpoint", "microservice"),
-    "database": ("sql", "postgres", "sqlite", "surrealdb", "database", "schema", "migration", "query", "index"),
-    "devops": ("docker", "kubernetes", "k8s", "helm", "terraform", "ci", "cd", "deploy", "aws", "azure", "gcp"),
-    "ai-ml": ("llm", "ai", "ml", "rag", "embedding", "onnx", "mcp", "agent", "prompt", "router", "moe"),
-    "testing": ("test", "tdd", "pytest", "jest", "vitest", "playwright", "e2e", "benchmark", "verify"),
+    "security": (
+        "security",
+        "pentest",
+        "vuln",
+        "audit",
+        "owasp",
+        "xss",
+        "sqli",
+        "jwt",
+        "auth",
+        "iam",
+    ),
+    "frontend": (
+        "react",
+        "nextjs",
+        "vue",
+        "svelte",
+        "css",
+        "tailwind",
+        "ui",
+        "ux",
+        "component",
+        "accessibility",
+    ),
+    "backend": (
+        "api",
+        "rest",
+        "graphql",
+        "grpc",
+        "rust",
+        "backend",
+        "server",
+        "endpoint",
+        "microservice",
+    ),
+    "database": (
+        "sql",
+        "postgres",
+        "sqlite",
+        "surrealdb",
+        "database",
+        "schema",
+        "migration",
+        "query",
+        "index",
+    ),
+    "devops": (
+        "docker",
+        "kubernetes",
+        "k8s",
+        "helm",
+        "terraform",
+        "ci",
+        "cd",
+        "deploy",
+        "aws",
+        "azure",
+        "gcp",
+    ),
+    "ai-ml": (
+        "llm",
+        "ai",
+        "ml",
+        "rag",
+        "embedding",
+        "onnx",
+        "mcp",
+        "agent",
+        "prompt",
+        "router",
+        "moe",
+    ),
+    "testing": (
+        "test",
+        "tdd",
+        "pytest",
+        "jest",
+        "vitest",
+        "playwright",
+        "e2e",
+        "benchmark",
+        "verify",
+    ),
     "mobile": ("ios", "android", "swift", "kotlin", "flutter", "expo", "mobile"),
     "seo-marketing": ("seo", "marketing", "copywriting", "cro", "analytics", "keyword"),
     "planning": ("plan", "spec", "architecture", "design", "refactor", "workflow"),
 }
 
-_STOP_WORDS = frozenset({
-    "the", "and", "for", "with", "that", "this", "from", "your", "when", "use", "using",
-    "into", "are", "was", "will", "can", "all", "not", "you", "how", "what", "make", "need",
-    "want", "help", "please", "build", "create", "add", "update", "fix",
-})
+_STOP_WORDS = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "that",
+        "this",
+        "from",
+        "your",
+        "when",
+        "use",
+        "using",
+        "into",
+        "are",
+        "was",
+        "will",
+        "can",
+        "all",
+        "not",
+        "you",
+        "how",
+        "what",
+        "make",
+        "need",
+        "want",
+        "help",
+        "please",
+        "build",
+        "create",
+        "add",
+        "update",
+        "fix",
+    }
+)
 
 
 def _tokenize(text: str) -> list[str]:
@@ -96,7 +202,9 @@ class PortableIndexFallback:
             self._by_id = {str(s["id"]): s for s in skills if "id" in s}
             self._mtime = mtime
 
-    def search_skills(self, query: str, domain: str | None = None, limit: int = 10) -> list[dict[str, Any]]:
+    def search_skills(
+        self, query: str, domain: str | None = None, limit: int = 10
+    ) -> list[dict[str, Any]]:
         self._reload_if_needed()
         terms = _tokenize(query)
         scored: list[tuple[float, dict[str, Any]]] = []
@@ -187,7 +295,9 @@ class PortableIndexFallback:
             "source_mode": "portable-index",
         }
 
-    def list_skills(self, offset: int = 0, limit: int = 25, status: str = "active") -> dict[str, Any]:
+    def list_skills(
+        self, offset: int = 0, limit: int = 25, status: str = "active"
+    ) -> dict[str, Any]:
         self._reload_if_needed()
         filtered = [e for e in self._entries if not status or e.get("status", "active") == status]
         page = filtered[offset : offset + limit]
@@ -244,7 +354,10 @@ class PortableIndexFallback:
         truncated = False
         if max_tokens is not None and (len(content) + 3) // 4 > max_tokens:
             max_bytes = max(256, max_tokens * 4)
-            loaded = content[:max_bytes] + "\n\n[... content capped to budget; full file preserved on disk ...]\n"
+            loaded = (
+                content[:max_bytes]
+                + "\n\n[... content capped to budget; full file preserved on disk ...]\n"
+            )
             truncated = True
         headings = [ln.strip() for ln in content.splitlines() if ln.strip().startswith("#")]
         return {
@@ -288,13 +401,34 @@ class PortableIndexFallback:
             kws = " ".join(e.get("keywords", []))
             is_exp = sid.lower() in explicit_set or name.lower() in explicit_set
 
-            intent = min(1.0, _overlap(q_terms, f"{sid} {name}") * 0.55 + _overlap(q_terms, desc) * 0.30 + _overlap(q_terms, kws) * 0.15)
+            intent = min(
+                1.0,
+                _overlap(q_terms, f"{sid} {name}") * 0.55
+                + _overlap(q_terms, desc) * 0.30
+                + _overlap(q_terms, kws) * 0.15,
+            )
             ctx = _overlap(c_terms, f"{sid} {desc} {kws}") if c_terms else intent * 0.6
-            dom = 0.35 if not det_domains else sum(1 for d in det_domains if any(ed.lower() == d for ed in domains)) / len(det_domains)
+            dom = (
+                0.35
+                if not det_domains
+                else sum(1 for d in det_domains if any(ed.lower() == d for ed in domains))
+                / len(det_domains)
+            )
             cap = max(_overlap(q_terms, caps), _overlap(q_terms, desc) * 0.8)
             avail = 1.0
-            total = 1.0 if is_exp else min(1.0, 0.30 * intent + 0.20 * ctx + 0.20 * dom + 0.20 * cap + 0.10 * avail)
-            bd = {"intent": round(intent, 3), "context": round(ctx, 3), "domain": round(dom, 3), "capability": round(cap, 3), "availability": avail, "total": round(total, 3)}
+            total = (
+                1.0
+                if is_exp
+                else min(1.0, 0.30 * intent + 0.20 * ctx + 0.20 * dom + 0.20 * cap + 0.10 * avail)
+            )
+            bd = {
+                "intent": round(intent, 3),
+                "context": round(ctx, 3),
+                "domain": round(dom, 3),
+                "capability": round(cap, 3),
+                "availability": avail,
+                "total": round(total, 3),
+            }
             ranked.append((total, e, bd, is_exp))
 
         ranked.sort(key=lambda x: (-x[0], str(x[1].get("id", ""))))
@@ -306,23 +440,29 @@ class PortableIndexFallback:
             thresh = max(0.28, top_score * 0.72)
             multi = len(det_domains) > 1
             for total, e, bd, is_exp in ranked[:max_k]:
-                if is_exp or not selected or (total >= thresh and (multi or total >= top_score * 0.85)):
-                    selected.append({
-                        "summary": {
-                            "skill_id": e["id"],
-                            "name": e.get("name", e["id"]),
-                            "description": e.get("description", ""),
-                            "domains": e.get("domains", []),
-                            "capability_summary": ", ".join(e.get("capabilities", [])[:3]),
-                            "dependencies": e.get("dependencies", []),
-                            "version": e.get("version", "1.0.0"),
-                            "status": e.get("status", "active"),
-                            "source_id": e.get("source_ref", "registry-index"),
-                            "score": bd["total"],
-                        },
-                        "breakdown": bd,
-                        "explicitly_requested": is_exp,
-                    })
+                if (
+                    is_exp
+                    or not selected
+                    or (total >= thresh and (multi or total >= top_score * 0.85))
+                ):
+                    selected.append(
+                        {
+                            "summary": {
+                                "skill_id": e["id"],
+                                "name": e.get("name", e["id"]),
+                                "description": e.get("description", ""),
+                                "domains": e.get("domains", []),
+                                "capability_summary": ", ".join(e.get("capabilities", [])[:3]),
+                                "dependencies": e.get("dependencies", []),
+                                "version": e.get("version", "1.0.0"),
+                                "status": e.get("status", "active"),
+                                "source_id": e.get("source_ref", "registry-index"),
+                                "score": bd["total"],
+                            },
+                            "breakdown": bd,
+                            "explicitly_requested": is_exp,
+                        }
+                    )
 
         loaded_skills = []
         if load_selected_content and not abstained:
@@ -336,7 +476,9 @@ class PortableIndexFallback:
             "query": query,
             "intent": ", ".join(det_domains) if det_domains else "general",
             "detected_domains": det_domains,
-            "workflow_mode": "abstained" if abstained else ("single-expert" if len(selected) == 1 else "multi-expert"),
+            "workflow_mode": "abstained"
+            if abstained
+            else ("single-expert" if len(selected) == 1 else "multi-expert"),
             "abstained": abstained,
             "candidates_evaluated": len(ranked),
             "selected_experts": selected,
@@ -347,13 +489,16 @@ class PortableIndexFallback:
             "index_path": str(self.index_path),
         }
         with self._lock:
-            self._history.insert(0, {
-                "query": query,
-                "workflow_mode": evt["workflow_mode"],
-                "selected_skills": [s["summary"]["skill_id"] for s in selected],
-                "latency_ms": latency_ms,
-                "source_mode": "portable-index",
-            })
+            self._history.insert(
+                0,
+                {
+                    "query": query,
+                    "workflow_mode": evt["workflow_mode"],
+                    "selected_skills": [s["summary"]["skill_id"] for s in selected],
+                    "latency_ms": latency_ms,
+                    "source_mode": "portable-index",
+                },
+            )
             self._history = self._history[:200]
         return evt
 

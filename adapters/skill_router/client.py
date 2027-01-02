@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -224,10 +225,8 @@ class SkillRouterMcpClient:
                     proc.terminate()
                     proc.wait(timeout=3.0)
             except Exception:
-                try:
+                with contextlib.suppress(Exception):
                     proc.kill()
-                except Exception:
-                    pass
 
     def close(self) -> None:
         with self._lock:
