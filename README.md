@@ -81,14 +81,14 @@ flowchart LR
 
 ## ⚡ Quick Install
 
-### PyPI (`cxrcxxt-mcp` v1.2.0)
+### PyPI (`cxrcxxt-mcp` v1.2.1)
 
 ```bash
 # Core CIRCUIT (API, MCP server, OAuth 2.1 gateway, Skill Router bridge, installer CLI)
-pip install cxrcxxt-mcp==1.2.0
+pip install cxrcxxt-mcp==1.2.1
 
 # With optional Redis Shared Context Window & multi-agent awareness extra
-pip install "cxrcxxt-mcp[awareness]==1.2.0"
+pip install "cxrcxxt-mcp[awareness]==1.2.1"
 ```
 
 ## 🧠 Skill Router × SurrealDB MoE Bridge (11 Tools)
